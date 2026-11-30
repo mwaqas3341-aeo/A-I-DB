@@ -870,18 +870,21 @@
   }
   function onPrev() { let pv = S.step - 1; if (stepNA(pv)) pv--; goTo(Math.max(pv, 1)); }
 
-  // ─── My prepared plans: one button per saved plan, press = download its Excel ───
+  // ─── My prepared plans: one button per saved plan (18-month window), press = download its Excel ───
+  // Source: visit_my_plan_summary() (migration 12) — own plans of the last 18 months + visit counts in one call.
+  // If that migration is not applied yet, falls back to a plain query (no visit counts).
   async function loadMyPlans() {
     if (!S.userId) return;
-    const { data: ps, error } = await sb().from('visit_planners').select('*').eq('user_id', S.userId)
-      .order('year', { ascending: false }).order('month', { ascending: false }).limit(12);
-    if (error) return;                                  // the list is a convenience — never block the planner
-    const ids = (ps || []).map(p => p.id), counts = {};
-    if (ids.length) {
-      const { data: es } = await sb().from('visit_planner_entries').select('planner_id,entry_type').in('planner_id', ids);
-      (es || []).forEach(e => { if (e.entry_type === 'school') counts[e.planner_id] = (counts[e.planner_id] || 0) + 1; });
+    let rows = null;
+    const { data, error } = await sb().rpc('visit_my_plan_summary');
+    if (!error) rows = (data || []).filter(r => r.kind === 'tentative').map(r => ({ id: r.id, year: r.year, month: r.month, status: r.status, visits: Number(r.visits) }));
+    else {
+      const f = await sb().from('visit_planners').select('id,year,month,status').eq('user_id', S.userId)
+        .order('year', { ascending: false }).order('month', { ascending: false }).limit(19);
+      if (f.error) return;                              // the list is a convenience — never block the planner
+      rows = (f.data || []).map(r => ({ id: r.id, year: r.year, month: r.month, status: r.status, visits: null }));
     }
-    S.myPlans = (ps || []).map(p => ({ plan: p, visits: counts[p.id] || 0 }));
+    S.myPlans = rows;
     renderMyPlans();
   }
   const refreshMyPlans = () => { loadMyPlans().catch(() => {}); };
@@ -889,21 +892,24 @@
   function renderMyPlans() {
     const box = $('vpMyPlans'); if (!box) return;
     box.innerHTML = S.myPlans.length
-      ? `<div class="vp-plans">` + S.myPlans.map(({ plan: p, visits }) =>
-          `<button type="button" class="vp-btn vp-plan-btn" data-act="dlPlan" data-id="${esc(p.id)}" ${visits ? '' : 'disabled'} title="${visits ? 'Download this plan as Excel' : 'No visits planned in this plan yet'}">` +
-          `⬇ ${C.MONTH_NAMES[p.month - 1]} ${p.year}<span class="vp-plan-sub"> · ${esc(p.status)}${visits ? ` · ${visits} visit${visits === 1 ? '' : 's'}` : ' · no visits yet'}</span></button>`).join('') + `</div>`
+      ? `<div class="vp-plans">` + S.myPlans.map(p => {
+          const empty = p.visits === 0;
+          return `<button type="button" class="vp-btn vp-plan-btn" data-act="dlPlan" data-id="${esc(p.id)}" ${empty ? 'disabled' : ''} title="${empty ? 'No visits planned in this plan yet' : 'Download this plan as Excel'}">` +
+            `⬇ ${C.MONTH_NAMES[p.month - 1]} ${p.year}<span class="vp-plan-sub"> · ${esc(p.status)}${p.visits == null ? '' : empty ? ' · no visits yet' : ` · ${p.visits} visit${p.visits === 1 ? '' : 's'}`}</span></button>`;
+        }).join('') + `</div>`
       : '<div class="vp-muted">No plans prepared yet — every plan you prepare will appear here as a button.</div>';
   }
 
   // Builds the file from THAT plan's stored data. The plan open on screen is never touched:
   // all queries finish first, then S is swapped for the duration of one synchronous sheetData() call and restored.
   async function onDownloadPlan(id) {
-    const it = S.myPlans.find(x => x.plan.id === id); if (!it) return;
     const btn = [...document.querySelectorAll('#vpMyPlans [data-act="dlPlan"]')].find(b => b.dataset.id === id);
     if (btn) btn.disabled = true;
     let d = null, name = '';
     try {
-      const p = it.plan, y = p.year, m = p.month, ms = C.iso(y, m, 1), me = C.iso(y, m, C.daysInMonth(y, m));
+      const pr = await sb().from('visit_planners').select('*').eq('id', id).single();
+      if (pr.error || !pr.data) throw (pr.error || new Error('Plan not found'));
+      const p = pr.data, y = p.year, m = p.month, ms = C.iso(y, m, 1), me = C.iso(y, m, C.daysInMonth(y, m));
       const [tg, hl, en, vs] = await Promise.all([
         sb().from('visit_planner_category_targets').select('category,min_visits,max_visits').eq('planner_id', p.id).order('category'),
         sb().from('visit_planner_holidays').select('id,holiday_date,holiday_type,name').eq('planner_id', p.id).order('holiday_date'),
@@ -1016,7 +1022,7 @@
       <a class="vp-bigcard" href="#visit-planner" data-act="openActual"><div class="vp-bc-ico">✅</div><div class="vp-bc-t">Actual Visits</div><div class="vp-bc-d">Enter only EMIS codes and dates of the visits you actually made · Leave &amp; Other Duty · Excel &amp; print</div></a>
     </div>
     <div id="vpTentative" style="display:none"><button class="vp-btn vp-ghost" data-act="showHome" style="margin-bottom:10px">← Visit Planner</button>
-    <div class="vp-card" id="vpMyPlansCard"><div class="vp-h2">My prepared plans <span class="vp-muted" style="font-weight:400">— press a button to download that plan as Excel</span></div><div id="vpMyPlans"></div></div>
+    <div class="vp-card" id="vpMyPlansCard"><div class="vp-h2">My prepared plans <span class="vp-muted" style="font-weight:400">— press a button to download that plan as Excel</span></div><div id="vpMyPlans"></div><div class="vp-muted" style="margin-top:6px;font-size:12px">Plans of the last 18 months are kept; older months are removed automatically.</div></div>
     <div id="vpWizard">
     <ol id="vpStepper" class="vp-stepper" aria-label="Plan configuration steps"></ol>
     <div class="vp-pane" data-pane="1"><div class="vp-card"><div class="vp-h2">Step 1 — Month &amp; jurisdiction</div>

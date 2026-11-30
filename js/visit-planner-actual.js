@@ -151,22 +151,25 @@
   }
 
   // Holidays come from the FINALIZED tentative plan of the same month (server-side RPC; also enforced by DB triggers).
-  async function loadHolidays() {
-    A.holidays = new Map(); A.reason = '';
-    const { data, error } = await sb().rpc('visit_effective_holidays', { p_year: A.year, p_month: A.month });
-    if (error) { toast('Could not load holidays: ' + error.message, 'error'); return; }
-    (data || []).forEach(h => A.holidays.set(h.holiday_date, { type: h.holiday_type, name: h.name }));
+  // Holidays + vacations + private-school reason of ANY month, without touching the screen state (also used by the month buttons).
+  async function fetchHolidayBundle(y, m) {
+    const map = new Map(); let reason = '';
+    const { data, error } = await sb().rpc('visit_effective_holidays', { p_year: y, p_month: m });
+    if (error) { toast('Could not load holidays: ' + error.message, 'error'); return { map, reason }; }
+    (data || []).forEach(h => map.set(h.holiday_date, { type: h.holiday_type, name: h.name }));
     // summer / winter vacations (stored once per user, apply to every month they cover — no finalization needed)
-    const { data: vacs, error: ve } = await sb().rpc('visit_effective_vacations', { p_year: A.year, p_month: A.month });
+    const { data: vacs, error: ve } = await sb().rpc('visit_effective_vacations', { p_year: y, p_month: m });
     if (ve) toast('Could not load vacations: ' + ve.message, 'error');
-    const first = C.iso(A.year, A.month, 1), last = C.iso(A.year, A.month, C.daysInMonth(A.year, A.month));
+    const first = C.iso(y, m, 1), last = C.iso(y, m, C.daysInMonth(y, m));
     (vacs || []).forEach(v => {
       const a = v.start_date > first ? v.start_date : first, b = v.end_date < last ? v.end_date : last;
-      for (let d = +a.slice(8); d <= +b.slice(8); d++) { const iso = C.iso(A.year, A.month, d); A.holidays.set(iso, { type: 'vacation_' + v.vacation_type, name: v.name, vac: true, first: iso === a, from: v.start_date, to: v.end_date }); }
+      for (let d = +a.slice(8); d <= +b.slice(8); d++) { const iso = C.iso(y, m, d); map.set(iso, { type: 'vacation_' + v.vacation_type, name: v.name, vac: true, first: iso === a, from: v.start_date, to: v.end_date }); }
     });
-    const { data: tp } = await sb().from('visit_planners').select('private_visit_reason,finalized_at').eq('user_id', A.userId).eq('year', A.year).eq('month', A.month).maybeSingle();
-    if (tp && tp.finalized_at) A.reason = tp.private_visit_reason || '';
+    const { data: tp } = await sb().from('visit_planners').select('private_visit_reason,finalized_at').eq('user_id', A.userId).eq('year', y).eq('month', m).maybeSingle();
+    if (tp && tp.finalized_at) reason = tp.private_visit_reason || '';
+    return { map, reason };
   }
+  async function loadHolidays() { const b = await fetchHolidayBundle(A.year, A.month); A.holidays = b.map; A.reason = b.reason; }
   const HOLNAME = { gazetted: 'Gazetted holiday', local: 'Local holiday', vacation_summer: 'Summer vacation', vacation_winter: 'Winter vacation' };
   const holText = h => h.vac ? (/^(summer|winter) vacation$/i.test(h.name) ? `${fmtDate(h.from)} – ${fmtDate(h.to)}` : `${h.name} (${fmtDate(h.from)} – ${fmtDate(h.to)})`) : h.name;
   // one line per holiday / per vacation period (not one per vacation day)
@@ -439,6 +442,7 @@
   }
 
   function render() {
+    scheduleMine();
     const list = sorted(), visits = list.filter(e => e.entry_type === 'school');
     const n = (arr) => arr.length;
     $('vaSummary').innerHTML = A.entries.length
@@ -473,7 +477,7 @@
 
   // ─── Output ───────────────────────────────────────────────────────
   function sheetData() {
-    const typed = $('vaMarkazLabel').value.trim();
+    const typed = A.exporting ? ((A.plan && A.plan.markaz_label) || '') : $('vaMarkazLabel').value.trim();
     const schools = A.entries.filter(e => e.entry_type === 'school').map(e => ({ markaz_name: e.markaz }));
     const hdr = sh().makeHeader(schools, typed, null, 'actual', A.year, A.month);
     const vis = exportGroups().map(g => g.leave ? { date: g.date, special: 'ON LEAVE' + (g.leave.comment ? ' — ' + g.leave.comment : '') } : { date: g.date, pair: g.pair.map(x => x && { emis: x.emis, name: x.name, cat: x.cat }), idx: g.idx, span: g.span });
@@ -482,6 +486,57 @@
     const rows = vis.concat(holRows).sort((a, b) => a.date.localeCompare(b.date));
     return { holidays: hols, privateReason: A.reason, year: A.year, month: A.month, startDate: null, genderTag: hdr.gender, markazLabel: hdr.markaz, district: hdr.district, rows, hdr,
              title: hdr.title, columns: COLUMNS, sheetName: `Actual Visits ${C.MONTH_NAMES[A.month - 1].slice(0, 3)} ${A.year}` };
+  }
+
+  // ─── My recorded months: one button per Actual Visits month of the last 18 months, press = download its Excel ───
+  async function loadMine() {
+    if (!A.userId || !$('vaMyPlans')) return;
+    let rows = null;
+    const { data, error } = await sb().rpc('visit_my_plan_summary');
+    if (!error) rows = (data || []).filter(r => r.kind === 'actual').map(r => ({ id: r.id, year: r.year, month: r.month, visits: Number(r.visits) }));
+    else {
+      const f = await sb().from('visit_actual_plans').select('id,year,month').eq('user_id', A.userId).order('year', { ascending: false }).order('month', { ascending: false }).limit(19);
+      if (f.error) return;
+      rows = (f.data || []).map(r => ({ id: r.id, year: r.year, month: r.month, visits: null }));
+    }
+    A.mine = rows; renderMine();
+  }
+  function renderMine() {
+    const box = $('vaMyPlans'); if (!box) return;
+    box.innerHTML = (A.mine && A.mine.length)
+      ? `<div class="vp-plans">` + A.mine.map(p => {
+          const empty = p.visits === 0;
+          return `<button type="button" class="vp-btn vp-plan-btn" data-vact="dlMonth" data-id="${esc(p.id)}" ${empty ? 'disabled' : ''} title="${empty ? 'Nothing recorded in this month yet' : 'Download this month as Excel'}">` +
+            `⬇ ${C.MONTH_NAMES[p.month - 1]} ${p.year}<span class="vp-plan-sub">${p.visits == null ? '' : empty ? ' · nothing recorded' : ` · ${p.visits} visit${p.visits === 1 ? '' : 's'}`}</span></button>`;
+        }).join('') + `</div>`
+      : '<div class="vp-muted">Nothing recorded yet — every month you record visits for will appear here as a button.</div>';
+  }
+  const scheduleMine = () => { clearTimeout(A.mineT); A.mineT = setTimeout(() => { loadMine().catch(() => {}); }, 1200); };
+
+  // Builds the file from THAT month's stored data without touching the month open on screen:
+  // all queries finish first, then A is swapped for one synchronous sheetData() call and restored.
+  async function onDownloadMonth(id) {
+    const btn = [...document.querySelectorAll('#vaMyPlans [data-vact="dlMonth"]')].find(b => b.dataset.id === id);
+    if (btn) btn.disabled = true;
+    try {
+      const pr = await sb().from('visit_actual_plans').select('*').eq('id', id).single();
+      if (pr.error || !pr.data) throw (pr.error || new Error('Month not found'));
+      const p = pr.data;
+      const [en, hb] = await Promise.all([
+        sb().from('visit_actual_entries').select('*').eq('plan_id', p.id).order('visit_date').order('created_at'),
+        fetchHolidayBundle(p.year, p.month)]);
+      if (en.error) throw en.error;
+      let d = null, name = '';
+      const snap = { plan: A.plan, year: A.year, month: A.month, entries: A.entries, holidays: A.holidays, reason: A.reason, exporting: A.exporting };
+      try {
+        Object.assign(A, { plan: p, year: p.year, month: p.month, entries: en.data || [], holidays: hb.map, reason: hb.reason, exporting: true });
+        if (A.entries.length) { d = sheetData(); name = `ACTUAL_VISITS_MARKAZ_${d.markazLabel.replace(/[^A-Za-z0-9]+/g, '')}_-_${C.MONTH_NAMES[p.month - 1].toUpperCase()}_${p.year}.xlsx`; }
+      } finally { Object.assign(A, snap); }
+      if (!d) { toast('Nothing was recorded in that month.', 'warning'); return; }
+      await window.VisitPlannerExcel.download(d, name);
+      toast(`${C.MONTH_NAMES[p.month - 1]} ${p.year} downloaded.`, 'success');
+    } catch (e) { toast(e.message || 'Download failed', 'error'); }
+    finally { if (btn) btn.disabled = false; }
   }
 
   async function onExcel() {
@@ -499,6 +554,7 @@
     const adm = isAdmin();
     A.el.innerHTML = `
     <button class="vp-btn vp-ghost" id="vaBack" style="margin-bottom:10px">← Visit Planner</button>
+    <div class="vp-card" id="vaMyPlansCard"><div class="vp-h2">My recorded months <span class="vp-muted" style="font-weight:400">— press a button to download that month as Excel</span></div><div id="vaMyPlans"></div><div class="vp-muted" style="margin-top:6px;font-size:12px">Records of the last 18 months are kept; older months are removed automatically.</div></div>
     <div class="vp-card"><div class="vp-h2">Actual Visits — period</div>
       <div class="vp-row"><label>Year <input type="number" id="vaYear" min="1900" max="2200" value="${A.year}" class="vp-in" style="width:96px"></label>
       <label>Month <select id="vaMonth" class="vp-in">${C.MONTH_NAMES.map((n, i) => `<option value="${i + 1}" ${i + 1 === A.month ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
@@ -550,7 +606,7 @@
       A.el._vaWired = true;
       A.el.addEventListener('click', e => {
         const b = e.target.closest('[data-vact]'); if (!b) return;
-        if (b.dataset.vact === 'del') onDelete(b.dataset.id); else if (b.dataset.vact === 'edit') startEdit(b.dataset.id);
+        if (b.dataset.vact === 'del') onDelete(b.dataset.id); else if (b.dataset.vact === 'edit') startEdit(b.dataset.id); else if (b.dataset.vact === 'dlMonth') onDownloadMonth(b.dataset.id);
       });
     }
     A.built = true; syncForm();
@@ -563,6 +619,7 @@
       if (!uid) { toast('Session expired — please sign in again.', 'error'); return; }
       if (A.userId !== uid) { A.userId = uid; A.plan = null; A.entries = []; A.built = false; A.wide = null; }
       if (!A.built || !el.firstChild) build(); else syncForm();          // show the page at once …
+      loadMine().catch(() => {});                                       // the 18-month list of my months loads at once too
       const wideP = loadWide().then(() => { try { syncForm(); } catch (e) { console.error(e); } });   // … the big school list loads in the background
       await enqueue(load);
       await wideP;
