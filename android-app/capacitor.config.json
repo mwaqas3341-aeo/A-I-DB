@@ -1,0 +1,10 @@
+{
+  "appId": "com.mwaqas.aidb",
+  "appName": "A-I-DB",
+  "webDir": "www",
+  "server": {
+    "url": "https://mwaqas3341-aeo.github.io/A-I-DB/",
+    "cleartext": false,
+    "allowNavigation": ["mwaqas3341-aeo.github.io", "*.supabase.co"]
+  }
+}
