@@ -1,76 +1,79 @@
-name: Build Android APK
+name: Build Android APK (Gradle)
 
-# The app loads the live GitHub Pages site, so normal website updates do NOT
-# need a new APK. Run this manually (Actions > Build Android APK > Run workflow)
-# only when android-app/ changes.
+# The app opens the live GitHub Pages site, so normal website edits reach users
+# instantly and do NOT need this. This builds a new APK only when the native
+# Android project (android-app/) changes, or when you run it by hand.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'android-app/**'
+      - '.github/workflows/build-apk.yml'
 
 permissions:
   contents: write
 
+concurrency:
+  group: build-apk
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 30
     env:
       KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
-      KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-      KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-      KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-    defaults:
-      run:
-        working-directory: android-app
     steps:
       - uses: actions/checkout@v4
 
       - uses: actions/setup-node@v4
         with:
           node-version: 20
+          cache: npm
+          cache-dependency-path: android-app/package-lock.json
 
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 17
 
-      - name: Install dependencies
-        run: npm install
+      - uses: gradle/actions/setup-gradle@v4
 
-      - name: Generate Android project
-        run: npx cap add android
-
-      - name: Generate launcher icons
-        continue-on-error: true
-        run: npx -y @capacitor/assets@3 generate --android
-
-      - name: Sync config and plugins
-        run: npx cap sync android
-
-      - name: Set version and signing
+      - name: Require signing secrets
         run: |
-          sed -i "s/versionCode 1/versionCode ${GITHUB_RUN_NUMBER}/" android/app/build.gradle
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > android/app/release.keystore
-            cat signing.gradle >> android/app/build.gradle
-            echo "TASK=assembleRelease" >> $GITHUB_ENV
-            echo "OUT=release/app-release.apk" >> $GITHUB_ENV
-          else
-            echo "::error::Add the 4 ANDROID_* secrets (Settings > Secrets and variables > Actions) before building."
+          if [ -z "$KEYSTORE_B64" ]; then
+            echo "::error::Add the 4 ANDROID_* secrets (Settings > Secrets and variables > Actions) first."
             exit 1
           fi
 
-      - name: Build APK
+      - name: Install web dependencies and sync Capacitor
+        working-directory: android-app
+        run: |
+          npm ci
+          npx cap sync android
+
+      - name: Prepare signing key
+        run: |
+          echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          echo "KEYSTORE_PASSWORD=${{ secrets.ANDROID_KEYSTORE_PASSWORD }}" >> "$GITHUB_ENV"
+          echo "KEY_ALIAS=${{ secrets.ANDROID_KEY_ALIAS }}" >> "$GITHUB_ENV"
+          echo "KEY_PASSWORD=${{ secrets.ANDROID_KEY_PASSWORD }}" >> "$GITHUB_ENV"
+
+      - name: Gradle build (signed release APK)
         working-directory: android-app/android
         run: |
           chmod +x gradlew
-          ./gradlew $TASK
+          ./gradlew assembleRelease -PappVersionCode=${{ github.run_number }} --stacktrace
 
-      - name: Rename APK
-        run: cp android/app/build/outputs/apk/$OUT A-I-DB.apk
+      - name: Name the APK
+        run: cp android-app/android/app/build/outputs/apk/release/app-release.apk android-app/A-I-DB.apk
 
       - name: Publish to Releases (stable download link)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: apk-latest
           name: A-I-DB Android app (latest)
-          body: Download A-I-DB.apk, open it on your phone and allow install from this source.
+          body: Download A-I-DB.apk, open it on your phone and allow install from this source. Version 1.0.${{ github.run_number }}.
           files: android-app/A-I-DB.apk
