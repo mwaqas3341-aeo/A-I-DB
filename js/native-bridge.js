@@ -6,6 +6,7 @@
   if (!C || !C.isNativePlatform || !C.isNativePlatform()) return;
   var P = C.Plugins || {};
   var FS = P.Filesystem, SH = P.Share;
+  var BR = P.Browser, APP = P.App;
   if (!FS || !SH) return;
 
   function toBase64(blob) {
@@ -41,6 +42,42 @@
     if (isBlobDownload(this)) { run(this); return; }
     return origClick.apply(this, arguments);
   };
+
+  /* ── Printing: window.print() opens Android's print / Save-as-PDF screen ── */
+  if (window.AndroidPrint && window.AndroidPrint.print) {
+    window.print = function () { window.AndroidPrint.print(document.title || 'A-I-DB'); };
+  }
+
+  /* ── Google sign-in (Drive connect) ──
+     Google refuses sign-in inside an embedded WebView, so it opens in the phone's
+     browser. oauth-callback.html then returns to the app via aidb://oauth?code=...
+     and the code is finished inside the app (same login session). */
+  var origOpen = window.open;
+  window.open = function (url) {
+    var u = String(url || '');
+    if (/^https:\/\/accounts\.google\.com\//.test(u)) {
+      if (u.indexOf('state=') < 0) u += (u.indexOf('?') > -1 ? '&' : '?') + 'state=aidb_app';
+      if (BR && BR.open) BR.open({ url: u }); else window.location.href = u;
+      return { closed: false, close: function () {}, focus: function () {} };
+    }
+    return origOpen.apply(window, arguments);
+  };
+  if (APP && APP.addListener) {
+    APP.addListener('appUrlOpen', function (ev) {
+      var u; try { u = new URL(ev.url); } catch (e) { return; }
+      if (u.protocol !== 'aidb:') return;
+      try { if (BR && BR.close) BR.close(); } catch (e) {}
+      var f = document.createElement('iframe');
+      f.style.display = 'none';
+      f.src = location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, '') + 'oauth-callback.html?' + u.searchParams.toString();
+      document.body.appendChild(f);
+      var done = function () { try { f.remove(); } catch (e) {} window.removeEventListener('message', onMsg); };
+      var onMsg = function (m) { if (m.data && m.data.type === 'google-connected') setTimeout(done, 500); };
+      window.addEventListener('message', onMsg);
+      setTimeout(done, 60000);
+    });
+  }
+
   // jsPDF's doc.save() clicks a detached link via dispatchEvent instead.
   var origDispatch = EventTarget.prototype.dispatchEvent;
   EventTarget.prototype.dispatchEvent = function (ev) {

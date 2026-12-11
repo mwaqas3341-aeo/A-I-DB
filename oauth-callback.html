@@ -52,6 +52,21 @@
     const code = params.get('code');
     const error = params.get('error');
 
+    // Opened in the phone's browser by the Android app (state=aidb_app): hand the
+    // result back to the app, which finishes the connection with its own login.
+    const inFrame = window.self !== window.top;
+    const isNativeApp = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+    if (params.get('state') === 'aidb_app' && !inFrame && !window.opener && !isNativeApp) {
+      const deep = 'aidb://oauth?' + params.toString();
+      showResult(true, 'Return to the app', 'Tap the button below to go back to A-I-DB.');
+      const btn = document.createElement('a');
+      btn.href = deep; btn.textContent = 'Open A-I-DB app';
+      btn.style.cssText = 'display:inline-block;margin-top:18px;background:#fff;color:#0B6E4F;padding:12px 26px;border-radius:12px;font-weight:700;text-decoration:none';
+      document.querySelector('.box').appendChild(btn);
+      try { window.location.replace(deep); } catch (e) {}
+      return;
+    }
+
     if (error) {
       showResult(false, 'Connection cancelled', 'You can close this window and try again from the app.');
       return;
@@ -88,14 +103,16 @@
 
     if (result.success) {
       showResult(true, 'Google account connected!', 'You can close this window and return to the app.');
-      if (window.opener) {
-        try { window.opener.postMessage({ type: 'google-connected', success: true }, '*'); } catch (e) {}
+      const target = window.opener || (inFrame ? window.parent : null);
+      if (target) {
+        try { target.postMessage({ type: 'google-connected', success: true }, '*'); } catch (e) {}
       }
-      setTimeout(() => window.close(), 1800);
+      if (!inFrame) setTimeout(() => window.close(), 1800);
     } else {
       showResult(false, 'Connection failed', result.message || 'Please close this window and try again.');
-      if (window.opener) {
-        try { window.opener.postMessage({ type: 'google-connected', success: false, message: result.message }, '*'); } catch (e) {}
+      const target2 = window.opener || (inFrame ? window.parent : null);
+      if (target2) {
+        try { target2.postMessage({ type: 'google-connected', success: false, message: result.message }, '*'); } catch (e) {}
       }
     }
   } catch (e) {
