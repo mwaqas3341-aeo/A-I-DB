@@ -11,7 +11,7 @@
   var A = C.Plugins && C.Plugins.App;
   if (!A || !A.getInfo) return;            // older APK without the App plugin
 
-  var RUNS_URL = 'https://api.github.com/repos/mwaqas3341-aeo/A-I-DB/actions/workflows/build-apk.yml/runs?status=success&per_page=1';
+  var RUNS_URL = 'https://api.github.com/repos/mwaqas3341-aeo/A-I-DB/actions/workflows/build-gradle.yml/runs?status=success&per_page=1';
   var APK_URL  = 'https://github.com/mwaqas3341-aeo/A-I-DB/releases/download/apk-latest/A-I-DB.apk';
   var EVERY_MS = 6 * 60 * 60 * 1000;
   var K_LAST = 'aidb_update_checked', K_SKIP = 'aidb_update_skipped';
@@ -49,7 +49,7 @@
       var run = data.workflow_runs && data.workflow_runs[0];
       if (!run) return;
       ls(K_LAST, String(Date.now()));
-      var latest = run.run_number;
+      var latest = run.run_number + 100;   // workflow builds versionCode = 100 + run number
       if (latest > installed && String(latest) !== ls(K_SKIP)) showBanner(latest);
     } catch (e) { /* offline or rate-limited: try again next time */ }
   }
