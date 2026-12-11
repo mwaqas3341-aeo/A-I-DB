@@ -4,7 +4,18 @@
    (<= 768px) and the Android app; desktop is untouched.
    ════════════════════════════════════════════════════════════ */
 
-html, body { max-width: 100%; overflow-x: hidden; }
+/* ── 0. TOUCH SCROLLING FIX ────────────────────────────────
+   styles.css sets overflow-x:hidden on BOTH <html> and <body>. That turns
+   both into scroll containers and phones then refuse to scroll with a finger.
+   "clip" hides sideways overflow without creating a scroll container. */
+html, body { max-width: 100%; }
+@supports (overflow: clip) {
+  html, body { overflow-x: clip !important; overflow-y: visible !important; }
+}
+@supports not (overflow: clip) {
+  html { overflow-x: hidden; }
+  body { overflow-x: visible !important; }
+}
 
 /* ── 1. CARDS THAT WERE CUT OFF ────────────────────────────
    Several card grids set "repeat(3,1fr)" inline, which beat the
@@ -80,7 +91,7 @@ html.native-app .nav-link-btn { -webkit-user-select: none; user-select: none; }
 }
 body.drawer-open .app-drawer { transform: translateX(0); }
 body.drawer-open .app-drawer-scrim { opacity: 1; pointer-events: auto; }
-body.drawer-open { overflow: hidden; }
+body.drawer-open { overflow: hidden !important; }
 
 .app-drawer-head {
   padding: 22px 16px 16px;
