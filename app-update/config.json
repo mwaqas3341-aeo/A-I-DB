@@ -1,0 +1,11 @@
+{
+  "minimumSupportedVersionCode": 0,
+  "forceUpdate": false,
+  "releaseNotes": [
+    "Update now downloads and verifies the app inside A-I-DB",
+    "Files save straight to Downloads with the portal's file names",
+    "Offline mode with a Sync button and last-sync details"
+  ],
+  "notice": null,
+  "maintenance": { "enabled": false, "message": "" }
+}
