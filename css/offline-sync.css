@@ -1,0 +1,41 @@
+/* Offline / Sync UI */
+.nav-sync { position: relative; width: 38px; height: 38px; flex-shrink: 0; border: none; border-radius: 10px;
+  background: rgba(255,255,255,.10); color: #fff; font-size: 1.15rem; display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.nav-sync:active { background: rgba(255,255,255,.22); }
+.nav-sync .sdot { position: absolute; top: 5px; right: 5px; width: 9px; height: 9px; border-radius: 50%; background: #22c55e; border: 2px solid var(--t1, #0f172a); box-sizing: content-box; }
+.nav-sync.is-offline .sdot { background: #f59e0b; }
+.nav-sync.syncing i { animation: syncspin .9s linear infinite; }
+@keyframes syncspin { to { transform: rotate(360deg); } }
+
+.offline-bar { display: none; position: sticky; top: var(--nav, 60px); z-index: 190; background: #f59e0b; color: #1f1300;
+  font-size: .8rem; font-weight: 700; padding: 6px 12px; text-align: center; }
+.offline-bar.show { display: block; }
+.offline-bar i { margin-right: 4px; }
+
+.sync-sheet { position: fixed; inset: 0; z-index: 1060; display: none; }
+.sync-sheet.open { display: block; }
+.sync-scrim { position: absolute; inset: 0; background: rgba(15,23,42,.55); }
+.sync-card { position: absolute; left: 0; right: 0; bottom: 0; max-height: 85vh; overflow-y: auto; background: var(--s0, #fff); color: var(--t1, #0f172a);
+  border-radius: 20px 20px 0 0; padding: 16px 18px 22px; box-shadow: 0 -8px 30px rgba(0,0,0,.3); }
+.sync-head { display: flex; align-items: center; justify-content: space-between; font-size: 1.05rem; margin-bottom: 8px; }
+.sync-x { background: none; border: none; font-size: 1.7rem; line-height: 1; color: inherit; padding: 0 6px; }
+.sync-row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--b0, #e2e8f0); font-size: .88rem; }
+.sync-row span { color: var(--t3, #64748b); } .sync-row b { text-align: right; font-weight: 700; overflow-wrap: anywhere; }
+.sync-row b.ok { color: #16a34a; } .sync-row b.warn { color: #d97706; }
+.sync-prog { height: 4px; background: var(--b0, #e2e8f0); border-radius: 4px; margin: 12px 0; overflow: hidden; }
+.sync-prog > div { height: 100%; background: var(--brand, #0B6E4F); width: 0; transition: width .3s; }
+.sync-actions { display: flex; gap: 10px; }
+.sync-primary { flex: 1; background: var(--brand, #0B6E4F); color: #fff; border: none; border-radius: 12px; padding: 12px; font-weight: 800; font-size: .95rem; }
+.sync-primary:disabled { opacity: .5; }
+.sync-ghost { background: none; border: 1px solid var(--b0, #cbd5e1); color: inherit; border-radius: 12px; padding: 12px 14px; font-weight: 700; font-size: .85rem; }
+.sync-note { font-size: .76rem; color: var(--t3, #64748b); margin: 12px 0 0; line-height: 1.4; }
+@media (min-width: 769px) {
+  .sync-card { left: auto; right: 20px; bottom: 20px; width: 400px; border-radius: 16px; }
+}
+
+/* Phones: make room for the sync button (Logout is in the side menu) */
+@media (max-width: 768px) {
+  .top-nav .btn-logout { display: none; }
+  .top-nav .nav-brand { white-space: nowrap; font-size: .92rem; }
+  .top-nav .nav-info { display: none; }
+}
