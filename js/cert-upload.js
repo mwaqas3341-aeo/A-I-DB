@@ -49,11 +49,12 @@ const CERT_FIELD_REGISTRY = {
   priv_e_license_pic:    { certType: 'e_license',        schoolType: 'private', getSchoolKey: () => document.getElementById('privEditId')?.value || '' },
   priv_bldg_fitness_pic: { certType: 'building_fitness',  schoolType: 'private', getSchoolKey: () => document.getElementById('privEditId')?.value || '' },
   priv_health_pic:       { certType: 'health_hygiene',    schoolType: 'private', getSchoolKey: () => document.getElementById('privEditId')?.value || '' },
-  pub_fard_malikiat_pic: { certType: 'fard_malikiat',     schoolType: 'public',  getSchoolKey: () => document.getElementById('pubEditId')?.value  || '' },
+  pub_fard_malikiat_pic: { certType: 'fard_malikiat',     allowPdf: true, schoolType: 'public',  getSchoolKey: () => document.getElementById('pubEditId')?.value  || '' },
 };
 
 const CERT_MAX_PHOTOS_DEFAULT = 6;
 const CERT_TARGET_MAX_BYTES   = 50 * 1024; // hard target ceiling per picture
+const CERT_MAX_PDF_BYTES      = 5 * 1024 * 1024; // PDFs (only where allowPdf is set) are uploaded as-is, up to 5 MB
 const CERT_TARGET_MIN_BYTES   = 25 * 1024; // don't bother squeezing harder than this once we're under it
 
 // ── Compression — iteratively steps quality down, then dimension down,
@@ -177,15 +178,16 @@ function _certSetPhotos(fieldId, photos) {
 //    public_schools.js — nothing else needs to know this is special. ──
 function renderCertField(f) {
   const maxPhotos = f.maxPhotos || CERT_MAX_PHOTOS_DEFAULT;
+  const allowPdf = !!(CERT_FIELD_REGISTRY[f.id] && CERT_FIELD_REGISTRY[f.id].allowPdf);
   return `
     <div class="ff cert-ff" id="wrap_${f.id}" style="grid-column:1/-1">
-      <span class="flabel" title="${_certEsc(f.hint || f.header)}">${_certEsc(f.hint || f.header)} <span class="cert-hint-fmt">(JPG/JPEG only, up to ${maxPhotos} pictures)</span></span>
+      <span class="flabel" title="${_certEsc(f.hint || f.header)}">${_certEsc(f.hint || f.header)} <span class="cert-hint-fmt">(${allowPdf ? 'JPG/JPEG pictures or PDF (max 5 MB each)' : 'JPG/JPEG only'}, up to ${maxPhotos} ${allowPdf ? 'files' : 'pictures'})</span></span>
       <input type="hidden" id="${f.id}" data-header="${_certEsc(f.header)}" value="[]">
       <div class="cert-widget" id="certw_${f.id}" data-max="${maxPhotos}">
-        <input type="file" accept=".jpg,.jpeg,image/jpeg" multiple id="${f.id}_file" style="display:none" onchange="_onCertFilesSelected('${f.id}')">
+        <input type="file" accept="${allowPdf ? '.jpg,.jpeg,image/jpeg,.pdf,application/pdf' : '.jpg,.jpeg,image/jpeg'}" multiple id="${f.id}_file" style="display:none" onchange="_onCertFilesSelected('${f.id}')">
         <div class="cert-widget-row">
           <button type="button" class="btn btn-sm btn-outline-secondary" id="${f.id}_btn" onclick="document.getElementById('${f.id}_file').click()">
-            <i class="bi bi-camera"></i> Add Picture(s)
+            <i class="bi ${allowPdf ? 'bi-paperclip' : 'bi-camera'}"></i> ${allowPdf ? 'Add Picture(s) / PDF' : 'Add Picture(s)'}
           </button>
           <span class="cert-count" id="${f.id}_count"></span>
         </div>
@@ -203,6 +205,13 @@ function renderCertField(f) {
 // Deliberately never prints the Drive file id or the raw URL as visible
 // text anywhere — only as the href of a same-labelled "View" button —
 // so nothing resembling a Drive id/link is ever shown to a user.
+function _certIsPdf(p) { return !!p && (p.type === 'pdf' || /\.pdf$/i.test(p.name || '')); }
+function _certViewBtn(p, i, n, extraStyle) {
+  const pdf = _certIsPdf(p);
+  return `<a href="${_certEsc(p.url)}" target="_blank" rel="noopener" class="btn btn-xs btn-outline-secondary cert-view-btn"${extraStyle ? ` style="${extraStyle}"` : ''}>
+        <i class="bi ${pdf ? 'bi-file-earmark-pdf' : 'bi-eye'}"></i> ${pdf ? 'PDF' : 'View'}${n > 1 ? ' ' + (i + 1) : ''}
+      </a>`;
+}
 function _certRenderThumbs(fieldId) {
   const thumbsEl = document.getElementById(fieldId + '_thumbs');
   const countEl  = document.getElementById(fieldId + '_count');
@@ -213,10 +222,8 @@ function _certRenderThumbs(fieldId) {
 
   thumbsEl.innerHTML = photos.map((p, i) => `
     <span class="cert-thumb">
-      <a href="${_certEsc(p.url)}" target="_blank" rel="noopener" class="btn btn-xs btn-outline-secondary cert-view-btn">
-        <i class="bi bi-eye"></i> View${photos.length > 1 ? ' ' + (i + 1) : ''}
-      </a>
-      <button type="button" class="btn btn-xs btn-outline-danger cert-remove-btn" title="Remove this picture"
+      ${_certViewBtn(p, i, photos.length)}
+      <button type="button" class="btn btn-xs btn-outline-danger cert-remove-btn" title="Remove this file"
               onclick="_onCertRemovePhoto('${fieldId}', '${_certEsc(p.id)}')">
         <i class="bi bi-trash"></i>
       </button>
@@ -246,6 +253,7 @@ async function _onCertFilesSelected(fieldId) {
   const barEl    = document.getElementById(fieldId + '_progressBar');
   const widgetEl = document.getElementById('certw_' + fieldId);
   const maxPhotos = widgetEl ? parseInt(widgetEl.dataset.max || CERT_MAX_PHOTOS_DEFAULT) : CERT_MAX_PHOTOS_DEFAULT;
+  const allowPdf = !!reg.allowPdf;
   if (errEl) { errEl.style.display = 'none'; errEl.textContent = ''; }
 
   const schoolKey = reg.getSchoolKey();
@@ -278,17 +286,29 @@ async function _onCertFilesSelected(fieldId) {
     if (barEl) barEl.style.width = Math.round((idx / files.length) * 15) + '%';
 
     const isJpg = /image\/jpe?g/i.test(file.type) || /\.(jpe?g)$/i.test(file.name);
-    if (!isJpg) {
+    const isPdfFile = allowPdf && (/application\/pdf/i.test(file.type) || /\.pdf$/i.test(file.name));
+    if (!isJpg && !isPdfFile) {
       failed++;
-      if (errEl) { errEl.textContent = `"${file.name}" skipped — only JPG/JPEG files are allowed.`; errEl.style.display = 'block'; }
+      if (errEl) { errEl.textContent = `"${file.name}" skipped — only ${allowPdf ? 'JPG/JPEG pictures or PDF files' : 'JPG/JPEG files'} are allowed.`; errEl.style.display = 'block'; }
       continue;
     }
 
     try {
-      if (sizesEl) sizesEl.textContent = `(${idx + 1}/${files.length}) Original: ${_certFmtSize(file.size)} — compressing…`;
-      const compressed = await _compressCertImage(file);
-      if (barEl) barEl.style.width = Math.round(((idx + 0.5) / files.length) * 70) + '%';
-      if (sizesEl) sizesEl.textContent = `(${idx + 1}/${files.length}) Original: ${_certFmtSize(file.size)} → Compressed: ${_certFmtSize(compressed.size)} — uploading…`;
+      let compressed, contentType, outName;
+      if (isPdfFile) {
+        if (file.size > CERT_MAX_PDF_BYTES) throw new Error(`"${file.name}" is ${_certFmtSize(file.size)} — a PDF must be 5 MB or smaller.`);
+        compressed = file; contentType = 'application/pdf';
+        outName = (file.name || 'document.pdf').replace(/\.[^.]+$/, '') + '.pdf';
+        if (barEl) barEl.style.width = Math.round(((idx + 0.5) / files.length) * 70) + '%';
+        if (sizesEl) sizesEl.textContent = `(${idx + 1}/${files.length}) PDF ${_certFmtSize(file.size)} — uploading…`;
+      } else {
+        if (sizesEl) sizesEl.textContent = `(${idx + 1}/${files.length}) Original: ${_certFmtSize(file.size)} — compressing…`;
+        compressed = await _compressCertImage(file);
+        contentType = 'image/jpeg';
+        outName = (file.name || 'certificate.jpg').replace(/\.[^.]+$/, '') + '.jpg';
+        if (barEl) barEl.style.width = Math.round(((idx + 0.5) / files.length) * 70) + '%';
+        if (sizesEl) sizesEl.textContent = `(${idx + 1}/${files.length}) Original: ${_certFmtSize(file.size)} → Compressed: ${_certFmtSize(compressed.size)} — uploading…`;
+      }
 
       const base64 = await _certBlobToBase64(compressed);
       const res = await fetch(CONFIG.SUPABASE_URL + '/functions/v1/school-cert-upload', {
@@ -299,7 +319,8 @@ async function _onCertFilesSelected(fieldId) {
           cert_type: reg.certType,
           school_type: reg.schoolType,
           school_key: schoolKey,
-          filename: (file.name || 'certificate.jpg').replace(/\.[^.]+$/, '') + '.jpg',
+          filename: outName,
+          content_type: contentType,
           content_base64: base64,
         }),
       });
@@ -315,8 +336,10 @@ async function _onCertFilesSelected(fieldId) {
       _certSetPhotos(fieldId, result.pictures || []);
       currentCount = (result.pictures || []).length;
       uploaded++;
-      const savedPct = file.size > compressed.size ? Math.round((1 - compressed.size / file.size) * 100) : 0;
-      if (sizesEl) sizesEl.textContent = `(${idx + 1}/${files.length}) Compressed: ${_certFmtSize(compressed.size)}` + (savedPct > 0 ? ` (${savedPct}% smaller)` : '') + ' — uploaded ✓';
+      const savedPct = (!isPdfFile && file.size > compressed.size) ? Math.round((1 - compressed.size / file.size) * 100) : 0;
+      if (sizesEl) sizesEl.textContent = isPdfFile
+        ? `(${idx + 1}/${files.length}) PDF ${_certFmtSize(compressed.size)} — uploaded ✓`
+        : `(${idx + 1}/${files.length}) Compressed: ${_certFmtSize(compressed.size)}` + (savedPct > 0 ? ` (${savedPct}% smaller)` : '') + ' — uploaded ✓';
     } catch (e) {
       failed++;
       if (errEl) { errEl.textContent = (e && e.message) || 'Upload failed. Please try again.'; errEl.style.display = 'block'; }
@@ -325,7 +348,7 @@ async function _onCertFilesSelected(fieldId) {
   }
 
   if (barEl) barEl.style.width = '100%';
-  if (uploaded && typeof showToast === 'function') showToast(`${uploaded} picture${uploaded > 1 ? 's' : ''} uploaded${failed ? `, ${failed} failed` : ''}.`, !failed);
+  if (uploaded && typeof showToast === 'function') showToast(`${uploaded} ${allowPdf ? 'file' : 'picture'}${uploaded > 1 ? 's' : ''} uploaded${failed ? `, ${failed} failed` : ''}.`, !failed);
   else if (failed && typeof showToast === 'function') showToast('Picture upload failed.', false);
 
   if (btnEl) btnEl.disabled = _certGetPhotos(fieldId).length >= maxPhotos;
@@ -339,7 +362,7 @@ async function _onCertFilesSelected(fieldId) {
 async function _onCertRemovePhoto(fieldId, photoId) {
   const reg = CERT_FIELD_REGISTRY[fieldId];
   if (!reg) return;
-  if (!confirm('Remove this picture? This cannot be undone.')) return;
+  if (!confirm('Remove this file? This cannot be undone.')) return;
 
   const schoolKey = reg.getSchoolKey();
   const errEl = document.getElementById(fieldId + '_error');
@@ -388,8 +411,5 @@ function certWidgetSyncAll() {
 function certPhotoCellHtml(rawVal) {
   const photos = _certNormalizePhotos(rawVal);
   if (!photos.length) return '<span class="text-muted">—</span>';
-  return photos.map((p, i) => `
-    <a href="${_certEsc(p.url)}" target="_blank" rel="noopener" class="btn btn-xs btn-outline-secondary cert-view-btn" style="margin:1px">
-      <i class="bi bi-eye"></i> View${photos.length > 1 ? ' ' + (i + 1) : ''}
-    </a>`).join('');
+  return photos.map((p, i) => _certViewBtn(p, i, photos.length, 'margin:1px')).join('');
 }
