@@ -7,5 +7,10 @@
     "Offline mode with a Sync button and last-sync details"
   ],
   "notice": null,
-  "maintenance": { "enabled": false, "message": "" }
+  "maintenance": {
+    "enabled": false,
+    "message": ""
+  },
+  "versionCodeOffset": 100,
+  "_note": "Manifest versionCode = real app versionCode + versionCodeOffset. Do not change unless the workflows change."
 }

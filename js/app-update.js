@@ -32,6 +32,9 @@
   function el(tag, css, html) { var e = document.createElement(tag); if (css) e.style.cssText = css; if (html != null) e.innerHTML = html; return e; }
   function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]; }); }
   function base() { return location.href.replace(/[?#].*$/, '').replace(/[^/]*$/, ''); }
+  // The manifest workflow numbers builds as (real versionCode + offset); config.json says which offset.
+  function realCode(upd, cfg) { return upd.versionCode - (+(cfg && cfg.versionCodeOffset) || 0); }
+  function shownName(upd, cfg) { return (cfg && +cfg.versionCodeOffset) ? '1.0.' + realCode(upd, cfg) : (upd.versionName || upd.versionCode); }
   function validUpd(u) {
     return u && typeof u.versionCode === 'number' && typeof u.apkUrl === 'string' && /^[0-9a-f]{64}$/i.test(u.sha256 || '');
   }
@@ -53,13 +56,13 @@
     d.id = 'appUpdateBanner';
     d.innerHTML = '<div style="display:flex;gap:10px;align-items:flex-start"><i class="bi bi-arrow-down-circle-fill" style="font-size:1.5rem;color:#f97316"></i>' +
       '<div style="flex:1;min-width:0"><b style="letter-spacing:.04em">NEW UPDATE AVAILABLE</b>' +
-      '<div style="opacity:.85;font-size:.8rem;margin-top:2px">A newer version of this application is available.<br>Version: <b>' + esc(upd.versionName || upd.versionCode) + '</b></div>' +
+      '<div style="opacity:.85;font-size:.8rem;margin-top:2px">A newer version of this application is available.<br>Version: <b>' + esc(shownName(upd, cfg)) + '</b></div>' +
       notesHtml(cfg) + '</div></div>' +
       '<div style="display:flex;gap:10px;margin-top:12px"><button id="updNow" style="flex:1;background:#f97316;color:#fff;border:none;border-radius:10px;padding:11px;font-weight:800">Update Now</button>' +
       '<button id="updLater" style="flex:1;background:rgba(255,255,255,.12);color:#fff;border:none;border-radius:10px;padding:11px;font-weight:700">Later</button></div>';
     document.body.appendChild(d);
     document.getElementById('updNow').onclick = function () { d.remove(); startUpdate(upd, cfg, false); };
-    document.getElementById('updLater').onclick = function () { ls(K_LATER, JSON.stringify({ code: upd.versionCode, at: Date.now() })); d.remove(); };
+    document.getElementById('updLater').onclick = function () { ls(K_LATER, JSON.stringify({ code: realCode(upd, cfg), at: Date.now() })); d.remove(); };
   }
 
   function fullScreen(inner, id) {
@@ -75,7 +78,7 @@
     var o = fullScreen('<i class="bi bi-shield-exclamation" style="font-size:3rem;color:#f97316"></i>' +
       '<h2 style="font-size:1.25rem;margin:10px 0 6px">Update required</h2>' +
       '<p style="opacity:.85;font-size:.9rem">' + esc(why || 'This version of the app is no longer supported. Please update to continue.') + '</p>' +
-      '<p style="font-size:.85rem">Version <b>' + esc(upd.versionName || upd.versionCode) + '</b></p>' + notesHtml(cfg) +
+      '<p style="font-size:.85rem">Version <b>' + esc(shownName(upd, cfg)) + '</b></p>' + notesHtml(cfg) +
       '<div id="updMsg" style="margin:14px 0 4px;font-size:.85rem;min-height:20px"></div>' +
       '<button id="updGo" style="width:100%;background:#f97316;color:#fff;border:none;border-radius:12px;padding:13px;font-weight:800;font-size:1rem;margin-top:8px">Update Now</button>');
     document.getElementById('updGo').onclick = function () { startUpdate(upd, cfg, true); };
@@ -161,7 +164,8 @@
     if (cfg.maintenance && cfg.maintenance.enabled) { showMaintenance(cfg); return; }
     showNotice(cfg);
     if (!validUpd(upd) || busy) return;
-    if (upd.versionCode <= installed.code) return;
+    var remote = realCode(upd, cfg);
+    if (remote <= installed.code) return;
     var min = +cfg.minimumSupportedVersionCode || 0;
     if (cfg.forceUpdate === true || installed.code < min) {
       if (!document.getElementById('appUpdateFull')) {
@@ -172,7 +176,7 @@
     }
     try {
       var later = JSON.parse(ls(K_LATER) || 'null');
-      if (later && later.code === upd.versionCode && Date.now() - later.at < LATER_MS) return;
+      if (later && later.code === remote && Date.now() - later.at < LATER_MS) return;
     } catch (e) {}
     showOptional(upd, cfg);
   }
