@@ -18,9 +18,10 @@
   var A = C.Plugins && C.Plugins.App;
   if (!A || !A.getInfo) return;
 
-  var EVERY_MS = 6 * 60 * 60 * 1000;       // normal re-check interval
+  var EVERY_MS = 15 * 60 * 1000;           // re-check when returning to the app (the files are tiny static pages)
   var LATER_MS = 24 * 60 * 60 * 1000;      // how long "Later" hides an optional update
-  var K_LAST = 'aidb_upd_checked', K_CACHE = 'aidb_upd_cache', K_LATER = 'aidb_upd_later', K_NOTICE = 'aidb_notice_seen';
+  var K_LAST = 'aidb_upd_checked2', K_CACHE = 'aidb_upd_cache2', K_LATER = 'aidb_upd_later', K_NOTICE = 'aidb_notice_seen';
+  try { localStorage.removeItem('aidb_upd_checked'); localStorage.removeItem('aidb_upd_cache'); } catch (e) {}
   var installed = { code: 0, name: '' };
   var current = null;                       // { upd, cfg }
   var busy = false;
@@ -205,7 +206,7 @@
 
   function start() {
     A.getInfo().then(function (i) { installed.code = parseInt(i.build, 10) || 0; installed.name = i.version || ''; }).catch(function () {})
-      .then(function () { setTimeout(function () { check(false); }, 3000); });
+      .then(function () { setTimeout(function () { check(true); }, 3000); });
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start); else start();
   if (A.addListener) A.addListener('appStateChange', function (s) {
