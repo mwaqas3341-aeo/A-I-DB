@@ -37,11 +37,17 @@ public class MainActivity extends BridgeActivity {
 
     /** Route asked for by the native shell ("hr", "visit-planner"...). The web portal picks it up once signed in. */
     private static volatile String pendingRoute = "";
+    /** CNIC of the user signed in natively; only used to pre-fill the web sign-in box (never a password). */
+    private static volatile String pendingCnic = "";
 
     private static void captureRoute(Intent i) {
         if (i != null && i.hasExtra("route")) {
             String r = i.getStringExtra("route");
             pendingRoute = (r == null) ? "" : r;
+        }
+        if (i != null && i.hasExtra("cnic")) {
+            String c = i.getStringExtra("cnic");
+            pendingCnic = (c == null) ? "" : c;
         }
     }
 
@@ -425,6 +431,14 @@ public class MainActivity extends BridgeActivity {
             String r = pendingRoute;
             pendingRoute = "";
             return r == null ? "" : r;
+        }
+
+        /** The CNIC to pre-fill on the web sign-in screen (once), or "". */
+        @JavascriptInterface
+        public String getPendingCnic() {
+            String c = pendingCnic;
+            pendingCnic = "";
+            return c == null ? "" : c;
         }
 
         /** Opens the native Kotlin shell preview. */

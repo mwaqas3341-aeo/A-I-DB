@@ -4,7 +4,9 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.viewModels
 import com.mwaqas.aidb.MainActivity
+import com.mwaqas.aidb.shell.auth.AuthViewModel
 
 /**
  * Phase 2 native shell (Kotlin + Jetpack Compose). It is a preview: the normal app still opens the
@@ -13,13 +15,16 @@ import com.mwaqas.aidb.MainActivity
  */
 class NativeShellActivity : ComponentActivity() {
 
+    private val authVm: AuthViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
             AidbTheme {
-                ShellApp(
+                ShellRoot(
+                    vm = authVm,
                     versionName = readVersionName(),
-                    onOpenWeb = { route -> openWeb(route) },
+                    onOpenWeb = { route, cnic -> openWeb(route, cnic) },
                     onClose = { finish() },
                 )
             }
@@ -33,10 +38,11 @@ class NativeShellActivity : ComponentActivity() {
             ""
         }
 
-    private fun openWeb(route: String?) {
+    private fun openWeb(route: String?, cnic: String?) {
         val intent = Intent(this, MainActivity::class.java)
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
         if (route != null) intent.putExtra("route", route)
+        if (cnic != null) intent.putExtra("cnic", cnic)   // only pre-fills the web sign-in box; no password is passed
         startActivity(intent)
         finish()
     }

@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ShoppingCart
 import androidx.compose.ui.graphics.vector.ImageVector
+import com.mwaqas.aidb.shell.auth.UserProfile
 
 /** How far a module has got in the native conversion (the feature matrix from plan section 3). */
 enum class ModuleStatus(val label: String) {
@@ -43,4 +44,16 @@ object ModuleCatalog {
     )
 
     fun byId(id: String?): ModuleItem? = all.firstOrNull { it.id == id }
+
+    // Dy DEO / DEO / CEO style users see School Management only (as in the web portal);
+    // the Admin Panel is for administrators. The database still enforces access on its own.
+    private val nonAeoModules = setOf("home", "school-data", "profile")
+
+    fun visibleFor(u: UserProfile): List<ModuleItem> = all.filter { m ->
+        when {
+            m.adminOnly && !u.isAdmin -> false
+            u.isNonAeo -> m.id in nonAeoModules
+            else -> true
+        }
+    }
 }

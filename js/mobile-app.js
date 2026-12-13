@@ -303,11 +303,20 @@
     } catch (e) {}
     return false;
   }
+  function prefillCnic() {
+    try {
+      if (!window.AndroidShell || !window.AndroidShell.getPendingCnic || user()) return;
+      var c = window.AndroidShell.getPendingCnic();
+      var el = $('cnic');
+      if (c && el && !el.value) { el.value = c; var p = $('pass'); if (p) p.focus(); }
+    } catch (e) {}
+  }
   function watchPendingRoute() {
     if (!(window.AndroidShell && window.AndroidShell.getPendingRoute)) return;
+    setTimeout(prefillCnic, 800);
     var tries = 0, t = setInterval(function () { if (consumePendingRoute() || ++tries > 30) clearInterval(t); }, 2000);
     var A = C && C.Plugins && C.Plugins.App;
-    if (A && A.addListener) A.addListener('appStateChange', function (s) { if (s && s.isActive) setTimeout(consumePendingRoute, 400); });
+    if (A && A.addListener) A.addListener('appStateChange', function (s) { if (s && s.isActive) { setTimeout(prefillCnic, 300); setTimeout(consumePendingRoute, 400); } });
   }
 
   /* ── Boot ──────────────────────────────────────────────── */

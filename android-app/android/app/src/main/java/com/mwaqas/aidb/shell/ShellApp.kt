@@ -8,6 +8,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -18,10 +19,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Menu
@@ -30,8 +34,9 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DrawerValue
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -56,23 +61,29 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.mwaqas.aidb.shell.auth.AuthState
+import com.mwaqas.aidb.shell.auth.AuthViewModel
+import com.mwaqas.aidb.shell.auth.UserProfile
 import kotlinx.coroutines.launch
 
 private const val HOME = "home"
 private const val MODULES = "modules"
 private const val MORE = "more"
 private const val MODULE = "module/{id}"
+private const val SELFTEST = "selftest"
 
-private fun titleFor(route: String?, arg: String?): String = when {
-    route == HOME -> "AEO Portal"
-    route == MODULES -> "Modules"
-    route == MORE -> "More"
-    route == MODULE -> ModuleCatalog.byId(arg)?.title ?: "Module"
+private fun titleFor(route: String?, arg: String?): String = when (route) {
+    HOME -> "AEO Portal"
+    MODULES -> "Modules"
+    MORE -> "More"
+    SELFTEST -> "Self-test"
+    MODULE -> ModuleCatalog.byId(arg)?.title ?: "Module"
     else -> "AEO Portal"
 }
 
@@ -84,8 +95,38 @@ private fun NavHostController.goTop(route: String) {
     }
 }
 
+/** Decides between loading, sign-in and the signed-in app. [onOpenWeb] gets (route, cnic to prefill). */
 @Composable
-fun ShellApp(versionName: String, onOpenWeb: (String?) -> Unit, onClose: () -> Unit) {
+fun ShellRoot(vm: AuthViewModel, versionName: String, onOpenWeb: (String?, String?) -> Unit, onClose: () -> Unit) {
+    val state by vm.state.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
+    val error by vm.error.collectAsStateWithLifecycle()
+
+    when (val s = state) {
+        AuthState.Loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.secondary)
+        }
+        is AuthState.SignedOut -> LoginScreen(
+            busy = busy,
+            error = error,
+            notice = s.message,
+            onSignIn = { cnic, pass -> vm.signIn(cnic, pass) },
+            onTyping = { vm.clearError() },
+            onOpenWeb = { onOpenWeb(null, null) },
+        )
+        is AuthState.SignedIn -> ShellApp(vm, s.user, s.offline, versionName, onOpenWeb, onClose)
+    }
+}
+
+@Composable
+fun ShellApp(
+    vm: AuthViewModel,
+    user: UserProfile,
+    offline: Boolean,
+    versionName: String,
+    onOpenWeb: (String?, String?) -> Unit,
+    onClose: () -> Unit,
+) {
     val nav = rememberNavController()
     val drawer = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
@@ -93,6 +134,8 @@ fun ShellApp(versionName: String, onOpenWeb: (String?) -> Unit, onClose: () -> U
     val route = entry?.destination?.route
     val arg = entry?.arguments?.getString("id")
     val atTop = route == HOME || route == MODULES || route == MORE
+    val modules = ModuleCatalog.visibleFor(user)
+    val openWeb: (String?) -> Unit = { r -> onOpenWeb(r, user.cnic) }
 
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
 
@@ -100,8 +143,8 @@ fun ShellApp(versionName: String, onOpenWeb: (String?) -> Unit, onClose: () -> U
         drawerState = drawer,
         drawerContent = {
             ModalDrawerSheet {
-                DrawerHeader()
-                ModuleCatalog.all.forEach { m ->
+                DrawerHeader(user)
+                modules.forEach { m ->
                     NavigationDrawerItem(
                         label = { Text(m.title) },
                         icon = { Icon(m.icon, contentDescription = null) },
@@ -118,7 +161,14 @@ fun ShellApp(versionName: String, onOpenWeb: (String?) -> Unit, onClose: () -> U
                     label = { Text("Open the full web portal") },
                     icon = { Icon(Icons.Filled.Home, contentDescription = null) },
                     selected = false,
-                    onClick = { scope.launch { drawer.close() }; onOpenWeb(null) },
+                    onClick = { scope.launch { drawer.close() }; openWeb(null) },
+                    modifier = Modifier.padding(horizontal = 12.dp),
+                )
+                NavigationDrawerItem(
+                    label = { Text("Sign out") },
+                    icon = { Icon(Icons.Filled.ExitToApp, contentDescription = null) },
+                    selected = false,
+                    onClick = { scope.launch { drawer.close() }; vm.signOut() },
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
             }
@@ -161,7 +211,7 @@ fun ShellApp(versionName: String, onOpenWeb: (String?) -> Unit, onClose: () -> U
                         label = { Text("Modules") },
                     )
                     NavigationBarItem(
-                        selected = route == MORE,
+                        selected = route == MORE || route == SELFTEST,
                         onClick = { nav.goTop(MORE) },
                         icon = { Icon(Icons.Filled.MoreVert, contentDescription = null) },
                         label = { Text("More") },
@@ -170,19 +220,37 @@ fun ShellApp(versionName: String, onOpenWeb: (String?) -> Unit, onClose: () -> U
             },
             containerColor = MaterialTheme.colorScheme.background,
         ) { padding ->
-            NavHost(nav, startDestination = HOME, modifier = Modifier.padding(padding)) {
-                composable(HOME) {
-                    HomeScreen(onModule = { nav.navigate("module/${it.id}") { launchSingleTop = true } })
+            Column(modifier = Modifier.padding(padding)) {
+                if (offline) {
+                    Box(Modifier.fillMaxWidth().background(Color(0xFFF59E0B)).padding(vertical = 6.dp), contentAlignment = Alignment.Center) {
+                        Text("Offline: showing your saved account", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF1F1300))
+                    }
                 }
-                composable(MODULES) {
-                    ModuleList(onModule = { nav.navigate("module/${it.id}") { launchSingleTop = true } })
-                }
-                composable(MORE) {
-                    MoreScreen(versionName, onOpenWeb = { onOpenWeb(null) }, onClose = onClose)
-                }
-                composable(MODULE) { backEntry ->
-                    val m = ModuleCatalog.byId(backEntry.arguments?.getString("id"))
-                    ModuleScreen(m, onOpenWeb)
+                NavHost(nav, startDestination = HOME, modifier = Modifier.weight(1f)) {
+                    composable(HOME) {
+                        HomeScreen(user, modules.filter { it.id != "home" }, onModule = { nav.navigate("module/${it.id}") { launchSingleTop = true } })
+                    }
+                    composable(MODULES) {
+                        ModuleList(modules.filter { it.id != "home" }, onModule = { nav.navigate("module/${it.id}") { launchSingleTop = true } })
+                    }
+                    composable(MORE) {
+                        MoreScreen(
+                            user, versionName,
+                            onSelfTest = { nav.navigate(SELFTEST) { launchSingleTop = true } },
+                            onOpenWeb = { openWeb(null) },
+                            onSignOut = { vm.signOut() },
+                            onClose = onClose,
+                        )
+                    }
+                    composable(SELFTEST) {
+                        val checks by vm.checks.collectAsStateWithLifecycle()
+                        val testing by vm.testing.collectAsStateWithLifecycle()
+                        SelfTestScreen(checks, testing, onRun = { vm.runSelfTest() })
+                    }
+                    composable(MODULE) { backEntry ->
+                        val m = modules.firstOrNull { it.id == backEntry.arguments?.getString("id") }
+                        ModuleScreen(m, openWeb)
+                    }
                 }
             }
         }
@@ -190,7 +258,7 @@ fun ShellApp(versionName: String, onOpenWeb: (String?) -> Unit, onClose: () -> U
 }
 
 @Composable
-private fun DrawerHeader() {
+private fun DrawerHeader(user: UserProfile) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -200,10 +268,11 @@ private fun DrawerHeader() {
         Box(
             modifier = Modifier.size(52.dp).background(MaterialTheme.colorScheme.secondary, CircleShape),
             contentAlignment = Alignment.Center,
-        ) { Text("A", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.Bold) }
+        ) { Text(user.name.take(2).uppercase(), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold) }
         Spacer(Modifier.height(12.dp))
-        Text("AEO Portal", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text("School Education Department", color = Color(0xFFC9D2E6), fontSize = 13.sp)
+        Text(user.name, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        val line = listOfNotNull(user.designation, user.markaz).filter { it.isNotBlank() }.joinToString(" · ")
+        if (line.isNotEmpty()) Text(line, color = Color(0xFFC9D2E6), fontSize = 13.sp)
     }
 }
 
@@ -241,12 +310,25 @@ private fun ModuleCard(m: ModuleItem, onClick: () -> Unit) {
 }
 
 @Composable
-private fun HomeScreen(onModule: (ModuleItem) -> Unit) {
+private fun HomeScreen(user: UserProfile, modules: List<ModuleItem>, onModule: (ModuleItem) -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
+            ) {
+                Column(modifier = Modifier.padding(16.dp)) {
+                    Text("Welcome, ${user.name}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    val line = listOfNotNull(user.designation, user.markaz, user.tehsil).filter { it.isNotBlank() }.joinToString(" · ")
+                    if (line.isNotEmpty()) Text(line, color = Color(0xFFC9D2E6), fontSize = 13.sp)
+                }
+            }
+        }
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -256,32 +338,32 @@ private fun HomeScreen(onModule: (ModuleItem) -> Unit) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("Native preview", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
                     Text(
-                        "This is the new native app shell. Sign-in and the native modules arrive in the next phases. Until then, every module opens the web portal you already use.",
+                        "You are signed in natively. Modules still open the web portal until their native versions are ready.",
                         fontSize = 13.sp,
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                     )
                 }
             }
         }
-        items(ModuleCatalog.all.filter { it.id != "home" }) { m -> ModuleCard(m) { onModule(m) } }
+        items(modules) { m -> ModuleCard(m) { onModule(m) } }
     }
 }
 
 @Composable
-private fun ModuleList(onModule: (ModuleItem) -> Unit) {
+private fun ModuleList(modules: List<ModuleItem>, onModule: (ModuleItem) -> Unit) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(16.dp),
+        contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        items(ModuleCatalog.all.filter { it.id != "home" }) { m -> ModuleCard(m) { onModule(m) } }
+        items(modules) { m -> ModuleCard(m) { onModule(m) } }
     }
 }
 
 @Composable
-private fun ModuleScreen(m: ModuleItem?, onOpenWeb: (String?) -> Unit) {
+private fun ModuleScreen(m: ModuleItem?, openWeb: (String?) -> Unit) {
     if (m == null) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("Module not found") }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("This module is not available for your account.") }
         return
     }
     Column(modifier = Modifier.fillMaxSize().padding(20.dp)) {
@@ -294,13 +376,9 @@ private fun ModuleScreen(m: ModuleItem?, onOpenWeb: (String?) -> Unit) {
             else "This module still runs from the web portal inside the app. A native version is planned for Phase 4, and it will be marked Native here once it has been tested.",
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        if (m.adminOnly) {
-            Spacer(Modifier.height(8.dp))
-            Text("Visible to administrators only once sign-in is connected.", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
-        }
         Spacer(Modifier.height(24.dp))
         Button(
-            onClick = { onOpenWeb(m.route) },
+            onClick = { openWeb(m.route) },
             modifier = Modifier.fillMaxWidth().height(50.dp),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
         ) { Text("Open in the web portal") }
@@ -308,36 +386,40 @@ private fun ModuleScreen(m: ModuleItem?, onOpenWeb: (String?) -> Unit) {
 }
 
 @Composable
-private fun Swatch(color: Color, name: String) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(Modifier.size(44.dp).background(color, CircleShape))
-        Spacer(Modifier.height(4.dp))
-        Text(name, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
-}
-
-@Composable
-private fun MoreScreen(versionName: String, onOpenWeb: () -> Unit, onClose: () -> Unit) {
-    Column(modifier = Modifier.fillMaxSize().padding(20.dp)) {
-        Text("About this build", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+private fun MoreScreen(
+    user: UserProfile,
+    versionName: String,
+    onSelfTest: () -> Unit,
+    onOpenWeb: () -> Unit,
+    onSignOut: () -> Unit,
+    onClose: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp)) {
+        Text("Account", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Spacer(Modifier.height(6.dp))
-        Text("Version $versionName (native shell preview)", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(user.name, fontWeight = FontWeight.SemiBold)
+        Text(
+            listOfNotNull(user.role.ifBlank { null }, user.designation, user.markaz, user.tehsil, user.district).joinToString(" · "),
+            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp,
+        )
+        Text("CNIC ${user.cnic}", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
         Spacer(Modifier.height(20.dp))
-        Text("Theme", fontWeight = FontWeight.Bold, fontSize = 16.sp)
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(18.dp)) {
-            Swatch(AidbColors.Navy, "Navy")
-            Swatch(AidbColors.Orange, "Orange")
-            Swatch(AidbColors.Green, "Green")
-            Swatch(AidbColors.Page, "Page")
-        }
-        Spacer(Modifier.height(28.dp))
+        Button(
+            onClick = onSelfTest,
+            modifier = Modifier.fillMaxWidth().height(50.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+        ) { Text("Run connection self-test") }
+        Spacer(Modifier.height(12.dp))
         Button(
             onClick = onOpenWeb,
             modifier = Modifier.fillMaxWidth().height(50.dp),
             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
         ) { Text("Open the full web portal") }
         Spacer(Modifier.height(12.dp))
+        OutlinedButton(onClick = onSignOut, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("Sign out") }
+        Spacer(Modifier.height(12.dp))
         OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("Close preview") }
+        Spacer(Modifier.height(24.dp))
+        Text("Version $versionName (native shell preview)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
     }
 }
