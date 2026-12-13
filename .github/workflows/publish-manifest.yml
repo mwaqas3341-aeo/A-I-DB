@@ -1,0 +1,42 @@
+name: Publish update manifest
+on:
+  workflow_run:
+    workflows: ["Build Android APK (Gradle)"]
+    types: [completed]
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+jobs:
+  manifest:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+      - name: Write app-update/update.json
+        run: |
+          N=$(gh run list --workflow "Build Android APK (Gradle)" --status success --limit 1 --json number --jq '.[0].number')
+          CODE=$((100 + N))
+          ASSET=$(gh api repos/${{ github.repository }}/releases/tags/apk-latest --jq '.assets[] | select(.name=="A-I-DB.apk")')
+          SHA=$(echo "$ASSET" | jq -r '.digest' | sed 's/^sha256://')
+          SIZE=$(echo "$ASSET" | jq -r '.size')
+          URL=$(echo "$ASSET" | jq -r '.browser_download_url')
+          WHEN=$(echo "$ASSET" | jq -r '.updated_at')
+          echo "$SHA" | grep -Eq '^[0-9a-f]{64}$' || { echo "::error::No SHA-256 for the APK"; exit 1; }
+          mkdir -p app-update
+          jq -n --argjson c "$CODE" --arg n "1.0.$CODE" --arg u "$URL" --arg s "$SHA" --argjson z "$SIZE" --arg w "$WHEN" \
+            '{versionCode:$c,versionName:$n,apkUrl:$u,sha256:$s,size:$z,publishedAt:$w}' > app-update/update.json
+          cat app-update/update.json
+      - name: Commit
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+          git add app-update/update.json
+          git diff --cached --quiet && { echo "Manifest unchanged"; exit 0; }
+          git commit -m "Update manifest for the latest APK [automated]"
+          git pull --rebase origin main
+          git push origin HEAD:main
