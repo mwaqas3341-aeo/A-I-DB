@@ -12,5 +12,6 @@
     "message": ""
   },
   "versionCodeOffset": 100,
-  "_note": "Manifest versionCode = real app versionCode + versionCodeOffset. Do not change unless the workflows change."
+  "_note": "Manifest versionCode = real app versionCode + versionCodeOffset. Do not change unless the workflows change.",
+  "nativePreview": false
 }

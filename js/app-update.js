@@ -162,6 +162,7 @@
   /* ── decide what to show ───────────────────────────────── */
   function evaluate(upd, cfg) {
     cfg = cfg || {};
+    window.__aidbConfig = cfg;
     if (cfg.maintenance && cfg.maintenance.enabled) { showMaintenance(cfg); return; }
     showNotice(cfg);
     if (!validUpd(upd) || busy) return;
@@ -198,6 +199,7 @@
       ls(K_LAST, String(Date.now()));
       ls(K_CACHE, JSON.stringify({ upd: res[0], cfg: res[1] }));
       current = { upd: res[0], cfg: res[1] };
+      window.__aidbConfig = res[1] || {};
       evaluate(res[0], res[1]);
     } catch (e) {
       try { var c2 = JSON.parse(ls(K_CACHE) || 'null'); if (c2) evaluate(c2.upd, c2.cfg); } catch (e2) {}   // offline: keep enforcing what we last knew

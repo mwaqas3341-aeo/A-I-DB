@@ -217,6 +217,9 @@
     h += '<div class="app-drawer-div"></div>';
     if (def.isAdmin) h += itemHtml({ label: 'Admin Panel', icon: 'shield-lock-fill', route: 'admin' });
     h += itemHtml({ label: 'My Profile', icon: 'person-circle', route: 'profile' });
+    if (window.AndroidShell && window.AndroidShell.openNativeShell && window.__aidbConfig && window.__aidbConfig.nativePreview === true) {
+      h += '<button type="button" class="app-drawer-item" data-fn="native"><i class="bi bi-phone ic"></i><span class="lbl">Native app preview (beta)</span></button>';
+    }
     h += '<button type="button" class="app-drawer-item" data-fn="sync"><i class="bi bi-arrow-repeat ic"></i><span class="lbl">Sync &amp; Offline</span></button>';
     h += itemHtml({ label: 'WhatsApp Support', icon: 'whatsapp', url: 'https://wa.me/923466507640' });
     h += '</div>';
@@ -240,6 +243,7 @@
     var t = e.target.closest('.app-drawer-item');
     if (!t) return;
     if (t.hasAttribute('data-toggle')) { t.parentElement.classList.toggle('open'); return; }
+    if (t.getAttribute('data-fn') === 'native') { closeDrawer(); setTimeout(function () { try { window.AndroidShell.openNativeShell(); } catch (e) {} }, 60); return; }
     if (t.getAttribute('data-fn') === 'sync') { closeDrawer(); setTimeout(function () { if (window.AidbOffline) AidbOffline.openSheet(); }, 60); return; }
     if (t.hasAttribute('data-logout')) { closeDrawer(); if (fn('doLogout')) doLogout(); return; }
     var go = t.getAttribute('data-go'), url = t.getAttribute('data-url'), q = t.getAttribute('data-q');
@@ -290,6 +294,22 @@
     if (isNative && A && A.addListener) A.addListener('backButton', onHardwareBack);
   }
 
+  /* ── Route requested by the native Kotlin shell ───────────── */
+  function consumePendingRoute() {
+    try {
+      if (!window.AndroidShell || !window.AndroidShell.getPendingRoute || !user()) return false;
+      var r = window.AndroidShell.getPendingRoute();
+      if (r) { goRoute(r); return true; }
+    } catch (e) {}
+    return false;
+  }
+  function watchPendingRoute() {
+    if (!(window.AndroidShell && window.AndroidShell.getPendingRoute)) return;
+    var tries = 0, t = setInterval(function () { if (consumePendingRoute() || ++tries > 30) clearInterval(t); }, 2000);
+    var A = C && C.Plugins && C.Plugins.App;
+    if (A && A.addListener) A.addListener('appStateChange', function (s) { if (s && s.isActive) setTimeout(consumePendingRoute, 400); });
+  }
+
   /* ── Boot ──────────────────────────────────────────────── */
   function init() {
     buildDrawer();
@@ -297,6 +317,7 @@
     watchViews();
     hookHamburger();
     hookBackButton();
+    watchPendingRoute();
     // keep drawer highlight/back arrow in sync with history changes
     window.addEventListener('popstate', function () { setTimeout(updateBackBtn, 0); });
     window.__aidbGoUp = goUp;   // handy for debugging

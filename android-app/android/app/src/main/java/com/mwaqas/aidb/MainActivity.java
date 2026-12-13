@@ -21,6 +21,7 @@ import android.webkit.WebView;
 import androidx.core.content.FileProvider;
 
 import com.getcapacitor.BridgeActivity;
+import com.mwaqas.aidb.shell.NativeShellActivity;
 
 import org.json.JSONObject;
 
@@ -34,9 +35,26 @@ import java.security.MessageDigest;
 
 public class MainActivity extends BridgeActivity {
 
+    /** Route asked for by the native shell ("hr", "visit-planner"...). The web portal picks it up once signed in. */
+    private static volatile String pendingRoute = "";
+
+    private static void captureRoute(Intent i) {
+        if (i != null && i.hasExtra("route")) {
+            String r = i.getStringExtra("route");
+            pendingRoute = (r == null) ? "" : r;
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        captureRoute(intent);
+    }
+
     @Override
     public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        captureRoute(getIntent());
         WebView web = getBridge().getWebView();
         // window.print() -> Android print / "Save as PDF" screen
         web.addJavascriptInterface(new PrintBridge(), "AndroidPrint");
@@ -44,6 +62,8 @@ public class MainActivity extends BridgeActivity {
         web.addJavascriptInterface(new DownloadBridge(), "AndroidDownloads");
         // In-app update: download + SHA-256 check + hand-off to the Android installer
         web.addJavascriptInterface(new UpdateBridge(), "AndroidUpdater");
+        // Hand-over between the web portal and the native Kotlin shell (Phase 2 preview)
+        web.addJavascriptInterface(new ShellBridge(), "AndroidShell");
     }
 
     private class PrintBridge {
@@ -395,6 +415,30 @@ public class MainActivity extends BridgeActivity {
             } catch (Exception e) {
                 emit("error", 0, "Could not open the installer: " + (e.getMessage() == null ? "unknown error" : e.getMessage()));
             }
+        }
+    }
+
+    private class ShellBridge {
+        /** Returns the route the native shell asked for (once), or "". */
+        @JavascriptInterface
+        public String getPendingRoute() {
+            String r = pendingRoute;
+            pendingRoute = "";
+            return r == null ? "" : r;
+        }
+
+        /** Opens the native Kotlin shell preview. */
+        @JavascriptInterface
+        public void openNativeShell() {
+            runOnUiThread(new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        startActivity(new Intent(MainActivity.this, NativeShellActivity.class));
+                    } catch (Exception ignored) {
+                    }
+                }
+            });
         }
     }
 }

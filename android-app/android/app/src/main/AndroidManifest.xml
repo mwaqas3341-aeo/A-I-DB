@@ -28,6 +28,13 @@
             </intent-filter>
         </activity>
 
+        <!-- Native Kotlin/Compose shell (Phase 2 preview). Not a launcher entry; opened from the web app. -->
+        <activity
+            android:name=".shell.NativeShellActivity"
+            android:exported="false"
+            android:theme="@style/Theme.AIDB.Shell"
+            android:windowSoftInputMode="adjustResize" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"
