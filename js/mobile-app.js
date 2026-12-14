@@ -311,6 +311,28 @@
       if (c && el && !el.value) { el.value = c; var p = $('pass'); if (p) p.focus(); }
     } catch (e) {}
   }
+  /* Native preview entry on the web sign-in screen (only while config.json has nativePreview: true) */
+  function ensureLoginPreviewLink() {
+    try {
+      var lv = $('loginView');
+      var cfg = window.__aidbConfig;
+      var show = !!(lv && lv.offsetParent !== null && !user() && window.AndroidShell && window.AndroidShell.openNativeShell && cfg && cfg.nativePreview === true);
+      var b = $('loginPreviewLink');
+      if (show && !b) {
+        b = document.createElement('button');
+        b.id = 'loginPreviewLink'; b.type = 'button';
+        b.textContent = 'Open the native app preview (beta)';
+        b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:22px;z-index:900;background:#F97316;color:#fff;border:none;border-radius:24px;padding:11px 22px;font-weight:700;font-size:.9rem;box-shadow:0 6px 18px rgba(0,0,0,.3)';
+        b.onclick = function () { try { window.AndroidShell.openNativeShell(); } catch (e) {} };
+        document.body.appendChild(b);
+      } else if (!show && b) { b.remove(); }
+    } catch (e) {}
+  }
+  function watchLoginPreviewLink() {
+    var tries = 0, t = setInterval(function () { ensureLoginPreviewLink(); if (++tries > 120) clearInterval(t); }, 1500);
+    var A = C && C.Plugins && C.Plugins.App;
+    if (A && A.addListener) A.addListener('appStateChange', function (s) { if (s && s.isActive) setTimeout(ensureLoginPreviewLink, 800); });
+  }
   function watchPendingRoute() {
     if (!(window.AndroidShell && window.AndroidShell.getPendingRoute)) return;
     setTimeout(prefillCnic, 800);
@@ -327,6 +349,7 @@
     hookHamburger();
     hookBackButton();
     watchPendingRoute();
+    watchLoginPreviewLink();
     // keep drawer highlight/back arrow in sync with history changes
     window.addEventListener('popstate', function () { setTimeout(updateBackBtn, 0); });
     window.__aidbGoUp = goUp;   // handy for debugging
