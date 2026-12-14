@@ -7,6 +7,7 @@ import com.mwaqas.aidb.shell.auth.AuthError
 import com.mwaqas.aidb.shell.auth.AuthException
 import com.mwaqas.aidb.shell.auth.AuthRepository
 import com.mwaqas.aidb.shell.auth.UserProfile
+import com.mwaqas.aidb.shell.auth.userMessage
 import com.mwaqas.aidb.shell.data.DashCard
 import com.mwaqas.aidb.shell.data.DashboardApi
 import com.mwaqas.aidb.shell.data.DefaultNews

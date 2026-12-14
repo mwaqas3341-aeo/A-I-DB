@@ -76,7 +76,7 @@ fun DashboardScreen(
     openWeb: (String?) -> Unit,
 ) {
     val context = LocalContext.current
-    val open: (String) -> Unit = { url ->
+    val openUrl: (String) -> Unit = { url ->
         if (isOpenableUrl(url)) {
             try {
                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url.trim())))
@@ -85,6 +85,11 @@ fun DashboardScreen(
             }
         }
     }
+
+    val summary = ui.summary
+    val summaryError = ui.summaryError
+    val cardsError = ui.cardsError
+    val linksError = ui.linksError
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -114,18 +119,18 @@ fun DashboardScreen(
         item { SectionTitle("Schools in your jurisdiction") }
         item {
             when {
-                ui.summary != null -> SummaryBlock(ui.summary)
+                summary != null -> SummaryBlock(summary)
                 ui.loading -> LoadingRow()
-                else -> ErrorRow(ui.summaryError ?: "Could not load school counts.", onRefresh)
+                else -> ErrorRow(summaryError ?: "Could not load school counts.", onRefresh)
             }
         }
 
         // ── quick access cards (admin-configured) ──
         if (ui.cards.isNotEmpty()) {
             item { SectionTitle("Quick access") }
-            items(ui.cards) { c -> QuickCard(c) { if (c.actionType == "url") open(c.actionValue) else openWeb(null) } }
-        } else if (ui.cardsError != null && !ui.loading) {
-            item { ErrorRow(ui.cardsError, onRefresh) }
+            items(ui.cards) { c -> QuickCard(c) { if (c.actionType == "url") openUrl(c.actionValue) else openWeb(null) } }
+        } else if (cardsError != null && !ui.loading) {
+            item { ErrorRow(cardsError, onRefresh) }
         }
 
         // ── portal modules ──
@@ -137,18 +142,18 @@ fun DashboardScreen(
         if (links != null) {
             if (links.important.isNotEmpty()) {
                 item { SectionTitle("Important links") }
-                item { LinkList(links.important, open) }
+                item { LinkList(links.important, openUrl) }
             }
             if (links.official.isNotEmpty()) {
                 item { SectionTitle("Official apps") }
-                item { LinkList(links.official, open) }
+                item { LinkList(links.official, openUrl) }
             }
             if (links.team.isNotEmpty()) {
                 item { SectionTitle("Apps by team AEOs") }
-                item { LinkList(links.team, open) }
+                item { LinkList(links.team, openUrl) }
             }
-        } else if (ui.linksError != null && !ui.loading) {
-            item { ErrorRow(ui.linksError, onRefresh) }
+        } else if (linksError != null && !ui.loading) {
+            item { ErrorRow(linksError, onRefresh) }
         }
 
         // ── news ──
@@ -265,7 +270,7 @@ private fun QuickCard(c: DashCard, onClick: () -> Unit) {
 }
 
 @Composable
-private fun LinkList(items: List<LinkItem>, open: (String) -> Unit) {
+private fun LinkList(entries: List<LinkItem>, openUrl: (String) -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
@@ -273,15 +278,15 @@ private fun LinkList(items: List<LinkItem>, open: (String) -> Unit) {
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Column {
-            items.forEachIndexed { i, l ->
+            entries.forEachIndexed { i, l ->
                 Row(
-                    modifier = Modifier.fillMaxWidth().clickable { open(l.url) }.padding(horizontal = 16.dp, vertical = 14.dp),
+                    modifier = Modifier.fillMaxWidth().clickable { openUrl(l.url) }.padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(l.name, modifier = Modifier.weight(1f), fontSize = 14.sp)
                     Text("Open", color = MaterialTheme.colorScheme.secondary, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 }
-                if (i < items.size - 1) {
+                if (i < entries.size - 1) {
                     Box(Modifier.fillMaxWidth().height(1.dp).background(MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)))
                 }
             }
