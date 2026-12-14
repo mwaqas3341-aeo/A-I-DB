@@ -53,6 +53,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -97,7 +98,7 @@ private fun NavHostController.goTop(route: String) {
 
 /** Decides between loading, sign-in and the signed-in app. [onOpenWeb] gets (route, cnic to prefill). */
 @Composable
-fun ShellRoot(vm: AuthViewModel, versionName: String, onOpenWeb: (String?, String?) -> Unit, onClose: () -> Unit) {
+fun ShellRoot(vm: AuthViewModel, dash: DashboardViewModel, versionName: String, onOpenWeb: (String?, String?) -> Unit, onClose: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
@@ -114,13 +115,14 @@ fun ShellRoot(vm: AuthViewModel, versionName: String, onOpenWeb: (String?, Strin
             onTyping = { vm.clearError() },
             onOpenWeb = { onOpenWeb(null, null) },
         )
-        is AuthState.SignedIn -> ShellApp(vm, s.user, s.offline, versionName, onOpenWeb, onClose)
+        is AuthState.SignedIn -> ShellApp(vm, dash, s.user, s.offline, versionName, onOpenWeb, onClose)
     }
 }
 
 @Composable
 fun ShellApp(
     vm: AuthViewModel,
+    dash: DashboardViewModel,
     user: UserProfile,
     offline: Boolean,
     versionName: String,
@@ -136,6 +138,8 @@ fun ShellApp(
     val atTop = route == HOME || route == MODULES || route == MORE
     val modules = ModuleCatalog.visibleFor(user)
     val openWeb: (String?) -> Unit = { r -> onOpenWeb(r, user.cnic) }
+    val dashUi by dash.ui.collectAsStateWithLifecycle()
+    LaunchedEffect(user.id) { dash.load(user) }
 
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
 
@@ -228,7 +232,14 @@ fun ShellApp(
                 }
                 NavHost(nav, startDestination = HOME, modifier = Modifier.weight(1f)) {
                     composable(HOME) {
-                        HomeScreen(user, modules.filter { it.id != "home" }, onModule = { nav.navigate("module/${it.id}") { launchSingleTop = true } })
+                        DashboardScreen(
+                            user = user,
+                            modules = modules.filter { it.id != "home" },
+                            ui = dashUi,
+                            onRefresh = { dash.load(user, force = true) },
+                            onModule = { nav.navigate("module/${it.id}") { launchSingleTop = true } },
+                            openWeb = openWeb,
+                        )
                     }
                     composable(MODULES) {
                         ModuleList(modules.filter { it.id != "home" }, onModule = { nav.navigate("module/${it.id}") { launchSingleTop = true } })
@@ -286,7 +297,7 @@ private fun StatusChip(status: ModuleStatus) {
 }
 
 @Composable
-private fun ModuleCard(m: ModuleItem, onClick: () -> Unit) {
+internal fun ModuleCard(m: ModuleItem, onClick: () -> Unit) {
     Card(
         modifier = Modifier.fillMaxWidth().clickable { onClick() },
         shape = RoundedCornerShape(14.dp),
@@ -306,46 +317,6 @@ private fun ModuleCard(m: ModuleItem, onClick: () -> Unit) {
             Spacer(Modifier.width(8.dp))
             StatusChip(m.status)
         }
-    }
-}
-
-@Composable
-private fun HomeScreen(user: UserProfile, modules: List<ModuleItem>, onModule: (ModuleItem) -> Unit) {
-    LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primary),
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Welcome, ${user.name}", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                    val line = listOfNotNull(user.designation, user.markaz, user.tehsil).filter { it.isNotBlank() }.joinToString(" · ")
-                    if (line.isNotEmpty()) Text(line, color = Color(0xFFC9D2E6), fontSize = 13.sp)
-                }
-            }
-        }
-        item {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    Text("Native preview", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSecondaryContainer)
-                    Text(
-                        "You are signed in natively. Modules still open the web portal until their native versions are ready.",
-                        fontSize = 13.sp,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                }
-            }
-        }
-        items(modules) { m -> ModuleCard(m) { onModule(m) } }
     }
 }
 

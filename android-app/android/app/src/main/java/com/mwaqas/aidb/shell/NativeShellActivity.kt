@@ -16,6 +16,7 @@ import com.mwaqas.aidb.shell.auth.AuthViewModel
 class NativeShellActivity : ComponentActivity() {
 
     private val authVm: AuthViewModel by viewModels()
+    private val dashVm: DashboardViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -23,6 +24,7 @@ class NativeShellActivity : ComponentActivity() {
             AidbTheme {
                 ShellRoot(
                     vm = authVm,
+                    dash = dashVm,
                     versionName = readVersionName(),
                     onOpenWeb = { route, cnic -> openWeb(route, cnic) },
                     onClose = { finish() },
