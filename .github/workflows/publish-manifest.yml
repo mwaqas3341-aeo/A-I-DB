@@ -19,7 +19,7 @@ jobs:
           ref: main
       - name: Write app-update/update.json
         run: |
-          N=$(gh run list --workflow "Build Android APK (Gradle)" --status success --limit 1 --json number --jq '.[0].number')
+          N="${{ github.event.workflow_run.run_number }}"; [ -n "$N" ] || N=$(gh run list --workflow "Build Android APK (Gradle)" --status success --limit 1 --json number --jq '.[0].number')
           CODE=$((100 + N))
           ASSET=$(gh api repos/${{ github.repository }}/releases/tags/apk-latest --jq '.assets[] | select(.name=="A-I-DB.apk")')
           SHA=$(echo "$ASSET" | jq -r '.digest' | sed 's/^sha256://')
