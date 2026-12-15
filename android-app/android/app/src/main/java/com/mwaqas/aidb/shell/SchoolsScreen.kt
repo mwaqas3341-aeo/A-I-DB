@@ -2,7 +2,12 @@
 
 package com.mwaqas.aidb.shell
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.platform.LocalContext
+import com.mwaqas.aidb.shell.data.SavedFile
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +61,8 @@ private fun fmt(n: Long): String = String.format("%,d", n)
 fun SchoolsScreen(user: UserProfile, vm: SchoolsViewModel, openWeb: (String?) -> Unit) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val detail by vm.detail.collectAsStateWithLifecycle()
+    val exp by vm.export.collectAsStateWithLifecycle()
+    val ctx = LocalContext.current
     var showDetail by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(user.id) { vm.start(user) }
 
@@ -98,8 +105,27 @@ fun SchoolsScreen(user: UserProfile, vm: SchoolsViewModel, openWeb: (String?) ->
                 if (ui.loading) "Loading…" else "${fmt(ui.total)} schools",
                 color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp, modifier = Modifier.weight(1f),
             )
+            TextButton(
+                onClick = { vm.exportList() },
+                enabled = !exp.running && !ui.loading && ui.rows.isNotEmpty(),
+            ) { Text(if (exp.running) "Exporting…" else "Export Excel") }
             TextButton(onClick = { vm.refresh() }) { Text("Refresh") }
             TextButton(onClick = { openWeb("school-data") }) { Text("Edit on web") }
+        }
+        val expText = exp.error ?: exp.message
+        if (expText != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    expText,
+                    fontSize = 13.sp,
+                    color = if (exp.error != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                val sf = exp.saved
+                val sfUri = sf?.uri
+                if (sf != null && sfUri != null) TextButton(onClick = { openSaved(ctx, sfUri, sf.mime) }) { Text("Open") }
+                TextButton(onClick = { vm.dismissExport() }) { Text("OK") }
+            }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {
@@ -124,6 +150,17 @@ fun SchoolsScreen(user: UserProfile, vm: SchoolsViewModel, openWeb: (String?) ->
                 }
             }
         }
+    }
+}
+
+private fun openSaved(ctx: Context, uri: String, mime: String) {
+    try {
+        val i = Intent(Intent.ACTION_VIEW)
+        i.setDataAndType(Uri.parse(uri), mime)
+        i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        ctx.startActivity(i)
+    } catch (e: Exception) {
+        // no spreadsheet app installed: the file is still in Downloads
     }
 }
 

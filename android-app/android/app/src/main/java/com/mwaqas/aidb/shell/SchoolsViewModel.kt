@@ -14,7 +14,14 @@ import com.mwaqas.aidb.shell.data.Scope
 import com.mwaqas.aidb.shell.data.SchoolKind
 import com.mwaqas.aidb.shell.data.SchoolRow
 import com.mwaqas.aidb.shell.data.SchoolsApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import com.mwaqas.aidb.shell.data.SavedFile
+import com.mwaqas.aidb.shell.data.SchoolsExport
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -32,6 +39,13 @@ data class SchoolsUi(
 ) {
     val canLoadMore: Boolean get() = rows.size < total
 }
+
+data class ExportUi(
+    val running: Boolean = false,
+    val saved: SavedFile? = null,
+    val message: String? = null,
+    val error: String? = null,
+)
 
 data class SchoolDetailUi(
     val title: String = "",
@@ -51,6 +65,9 @@ class SchoolsViewModel(app: Application) : AndroidViewModel(app) {
     val ui: StateFlow<SchoolsUi> = _ui.asStateFlow()
     private val _detail = MutableStateFlow(SchoolDetailUi())
     val detail: StateFlow<SchoolDetailUi> = _detail.asStateFlow()
+
+    private val _export = MutableStateFlow(ExportUi())
+    val export: StateFlow<ExportUi> = _export.asStateFlow()
 
     private var user: UserProfile? = null
     private var job: Job? = null
@@ -135,6 +152,38 @@ class SchoolsViewModel(app: Application) : AndroidViewModel(app) {
                 _ui.value = _ui.value.copy(loadingMore = false, error = friendly(e))
             }
         }
+    }
+
+    /** Exports the whole current list (same group, scope and search as shown) to an Excel file in Downloads. */
+    fun exportList() {
+        val u = user ?: return
+        if (_export.value.running) return
+        val kind = _ui.value.kind
+        val search = _ui.value.search
+        _export.value = ExportUi(running = true)
+        viewModelScope.launch {
+            try {
+                val token = repo.accessToken()
+                val res = withContext(Dispatchers.Default) { SchoolsExport.buildXlsx(kind, u, token, search) }
+                if (res.rowCount == 0) {
+                    _export.value = ExportUi(message = "No schools to export.")
+                    return@launch
+                }
+                val stamp = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+                val name = kind.label + "_Schools_" + stamp + ".xlsx"
+                val ctx = getApplication<Application>()
+                val saved = withContext(Dispatchers.IO) { SchoolsExport.saveToDownloads(ctx, name, SchoolsExport.XLSX_MIME, res.bytes) }
+                _export.value = ExportUi(saved = saved, message = String.format("%,d schools saved to Downloads as %s", res.rowCount, saved.name))
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                val msg = if (e is NetworkException || e is AuthException) friendly(e) else "Could not create the Excel file. Try again."
+                _export.value = ExportUi(error = msg)
+            }
+        }
+    }
+
+    fun dismissExport() {
+        _export.value = ExportUi()
     }
 
     fun openDetail(row: SchoolRow) {

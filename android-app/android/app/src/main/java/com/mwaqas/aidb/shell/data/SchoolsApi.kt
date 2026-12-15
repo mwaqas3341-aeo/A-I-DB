@@ -92,7 +92,7 @@ object SchoolsApi {
             filters.add("or=(school_name.ilike.$pat,${kind.idCol}.ilike.$pat,markaz_name.ilike.$pat)")
         }
         val path = "${kind.table}?select=${kind.listColumns}&" + filters.joinToString("&") +
-            "&order=school_name.asc"
+            "&order=school_name.asc,${kind.idCol}.asc"
         val r = AuthApi.get(
             path, token,
             mapOf("Prefer" to "count=exact", "Range-Unit" to "items", "Range" to "$offset-${offset + PAGE_SIZE - 1}"),
@@ -111,7 +111,7 @@ object SchoolsApi {
         val out = ArrayList<SchoolRow>()
         var from = 0
         while (true) {
-            val path = "${kind.table}?select=${kind.listColumns}&" + kind.groupFilters.joinToString("&") + "&order=school_name.asc"
+            val path = "${kind.table}?select=${kind.listColumns}&" + kind.groupFilters.joinToString("&") + "&order=school_name.asc,${kind.idCol}.asc"
             val r = AuthApi.get(path, token, mapOf("Range-Unit" to "items", "Range" to "$from-${from + FETCH_PAGE - 1}"))
             if (r.code !in 200..299) throw failure(r.code)
             val arr = JSONArray(r.body)
@@ -133,7 +133,7 @@ object SchoolsApi {
     // ── detail ────────────────────────────────────────────────────────────────
 
     /** Columns that hold picture/file references or internal ids: never shown as text. */
-    private fun hidden(col: String): Boolean =
+    internal fun hidden(col: String): Boolean =
         col.endsWith("_pics") || col.endsWith("_drive_id") || col.endsWith("_url") ||
             col in setOf("id", "created_at", "updated_at", "changes_made_by", "changes_made_at")
 
