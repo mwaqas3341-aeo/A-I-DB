@@ -340,6 +340,10 @@ private fun ModuleScreen(m: ModuleItem?, openWeb: (String?) -> Unit) {
         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text("This module is not available for your account.") }
         return
     }
+    // Modules not converted yet open straight in the web portal (no extra tap needed).
+    if (m.status == ModuleStatus.WEB) {
+        LaunchedEffect(m.id) { openWeb(m.route) }
+    }
     Column(modifier = Modifier.fillMaxSize().padding(20.dp)) {
         ModuleCard(m) { }
         Spacer(Modifier.height(20.dp))

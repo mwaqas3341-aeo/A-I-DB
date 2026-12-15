@@ -336,7 +336,7 @@
   function watchPendingRoute() {
     if (!(window.AndroidShell && window.AndroidShell.getPendingRoute)) return;
     setTimeout(prefillCnic, 800);
-    var tries = 0, t = setInterval(function () { if (consumePendingRoute() || ++tries > 30) clearInterval(t); }, 2000);
+    var tries = 0, t = setInterval(function () { if (consumePendingRoute() || ++tries > 300) clearInterval(t); }, 2000);  /* waits up to ~10 min for the web sign-in */
     var A = C && C.Plugins && C.Plugins.App;
     if (A && A.addListener) A.addListener('appStateChange', function (s) { if (s && s.isActive) { setTimeout(prefillCnic, 300); setTimeout(consumePendingRoute, 400); } });
   }
