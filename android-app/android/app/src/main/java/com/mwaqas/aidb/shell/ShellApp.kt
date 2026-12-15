@@ -98,7 +98,7 @@ private fun NavHostController.goTop(route: String) {
 
 /** Decides between loading, sign-in and the signed-in app. [onOpenWeb] gets (route, cnic to prefill). */
 @Composable
-fun ShellRoot(vm: AuthViewModel, dash: DashboardViewModel, versionName: String, onOpenWeb: (String?, String?) -> Unit, onClose: () -> Unit) {
+fun ShellRoot(vm: AuthViewModel, dash: DashboardViewModel, schools: SchoolsViewModel, versionName: String, onOpenWeb: (String?, String?) -> Unit, onClose: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
@@ -115,7 +115,7 @@ fun ShellRoot(vm: AuthViewModel, dash: DashboardViewModel, versionName: String, 
             onTyping = { vm.clearError() },
             onOpenWeb = { onOpenWeb(null, null) },
         )
-        is AuthState.SignedIn -> ShellApp(vm, dash, s.user, s.offline, versionName, onOpenWeb, onClose)
+        is AuthState.SignedIn -> ShellApp(vm, dash, schools, s.user, s.offline, versionName, onOpenWeb, onClose)
     }
 }
 
@@ -123,6 +123,7 @@ fun ShellRoot(vm: AuthViewModel, dash: DashboardViewModel, versionName: String, 
 fun ShellApp(
     vm: AuthViewModel,
     dash: DashboardViewModel,
+    schools: SchoolsViewModel,
     user: UserProfile,
     offline: Boolean,
     versionName: String,
@@ -260,7 +261,8 @@ fun ShellApp(
                     }
                     composable(MODULE) { backEntry ->
                         val m = modules.firstOrNull { it.id == backEntry.arguments?.getString("id") }
-                        ModuleScreen(m, openWeb)
+                        if (m?.id == "school-data") SchoolsScreen(user, schools, openWeb)
+                        else ModuleScreen(m, openWeb)
                     }
                 }
             }
@@ -289,8 +291,9 @@ private fun DrawerHeader(user: UserProfile) {
 
 @Composable
 private fun StatusChip(status: ModuleStatus) {
-    val bg = if (status == ModuleStatus.NATIVE) Color(0xFFD9F2E6) else Color(0xFFFFE6D3)
-    val fg = if (status == ModuleStatus.NATIVE) Color(0xFF1B6B47) else Color(0xFF7A2E00)
+    val done = status != ModuleStatus.WEB
+    val bg = if (done) Color(0xFFD9F2E6) else Color(0xFFFFE6D3)
+    val fg = if (done) Color(0xFF1B6B47) else Color(0xFF7A2E00)
     Box(modifier = Modifier.background(bg, RoundedCornerShape(50)).padding(horizontal = 10.dp, vertical = 3.dp)) {
         Text(status.label, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }

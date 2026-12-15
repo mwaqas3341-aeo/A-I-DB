@@ -17,6 +17,7 @@ import com.mwaqas.aidb.shell.auth.UserProfile
 enum class ModuleStatus(val label: String) {
     WEB("Web version"),       // still runs from the web portal inside the app
     NATIVE("Native"),         // fully converted and tested
+    READ_ONLY("Native (view)"), // lists and details are native; editing still opens the web portal
 }
 
 /** [route] is the key the web portal understands (navigateTo(route)). */
@@ -33,7 +34,7 @@ data class ModuleItem(
 object ModuleCatalog {
     val all: List<ModuleItem> = listOf(
         ModuleItem("home", "Dashboard", "Markaz overview, links and notices", "home", Icons.Filled.Home),
-        ModuleItem("school-data", "School General Data", "Public, outsourced, PEF, PIEMA and private schools", "school-data", Icons.Filled.List),
+        ModuleItem("school-data", "School General Data", "Public, outsourced, PEF, PIEMA and private schools", "school-data", Icons.Filled.List, ModuleStatus.READ_ONLY),
         ModuleItem("hr", "Staff Statement", "Teaching and non-teaching staff records", "hr", Icons.Filled.Person),
         ModuleItem("inspection", "Inspection Allowance", "Bills, performance certificates and budgets", "inspection-allowance", Icons.Filled.CheckCircle),
         ModuleItem("visit-planner", "Visit Planner", "Monthly school visit plans and actual visits", "visit-planner", Icons.Filled.DateRange),

@@ -18,7 +18,7 @@ object DashboardApi {
 
     private const val PAGE = 1000
 
-    private fun enc(v: String): String = URLEncoder.encode(v, "UTF-8").replace("+", "%20")
+    internal fun enc(v: String): String = URLEncoder.encode(v, "UTF-8").replace("+", "%20")
 
     private fun JSONObject.s(name: String): String? = if (!has(name) || isNull(name)) null else optString(name)
 
@@ -27,7 +27,7 @@ object DashboardApi {
     // ── school counts ──────────────────────────────────────────────────────────
 
     /** Primary-posting filters for people without extra scope (same as the web portal's fast path). */
-    private fun postingFilters(u: UserProfile, withWing: Boolean): List<String> {
+    internal fun postingFilters(u: UserProfile, withWing: Boolean): List<String> {
         if (u.isAdmin) return emptyList()
         val out = ArrayList<String>()
         val d = (u.district ?: "").trim()
