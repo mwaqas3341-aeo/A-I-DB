@@ -1,5 +1,6 @@
 package com.mwaqas.aidb.shell
 
+import android.app.Activity
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -9,7 +10,10 @@ import com.mwaqas.aidb.shell.auth.AuthRepository
 import com.mwaqas.aidb.shell.auth.NetworkException
 import com.mwaqas.aidb.shell.auth.UserProfile
 import com.mwaqas.aidb.shell.auth.userMessage
+import com.mwaqas.aidb.shell.auth.AuthApi
+import com.mwaqas.aidb.shell.data.BillRenderer
 import com.mwaqas.aidb.shell.data.IaData
+import com.mwaqas.aidb.shell.data.IaRow
 import com.mwaqas.aidb.shell.data.InspectionApi
 import com.mwaqas.aidb.shell.data.SchoolsExport
 import kotlinx.coroutines.Dispatchers
@@ -18,6 +22,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -35,6 +41,11 @@ class InspectionViewModel(app: Application) : AndroidViewModel(app) {
     val ui: StateFlow<InspectionUi> = _ui.asStateFlow()
     private val _export = MutableStateFlow(ExportUi())
     val export: StateFlow<ExportUi> = _export.asStateFlow()
+
+    private val _selected = MutableStateFlow<Set<String>>(emptySet())
+    val selected: StateFlow<Set<String>> = _selected.asStateFlow()
+    private val _busy = MutableStateFlow(false)
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
     private var user: UserProfile? = null
 
@@ -75,6 +86,62 @@ class InspectionViewModel(app: Application) : AndroidViewModel(app) {
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 _export.value = ExportUi(error = "Could not create the Excel file. Try again.")
+            }
+        }
+    }
+
+    private fun keyOf(r: IaRow): String = r.year.toString() + "-" + r.month
+
+    /** Ticks or unticks a month for the bill (at most 4 months per bill, as on the web). */
+    fun toggle(r: IaRow) {
+        val k = keyOf(r)
+        val cur = _selected.value
+        if (cur.contains(k)) {
+            _selected.value = cur - k
+        } else if (cur.size >= 4) {
+            _export.value = ExportUi(error = "You can bill up to 4 months at once.")
+        } else {
+            _selected.value = cur + k
+        }
+    }
+
+    /** Makes the bill PDF (3 pages, same as the web portal) for the ticked months and saves it to Downloads. */
+    fun downloadBill(activity: Activity) {
+        val d = _ui.value.data ?: return
+        if (_busy.value || _selected.value.isEmpty()) return
+        val all = LinkedHashMap<String, IaRow>()
+        for (r in d.history) all[keyOf(r)] = r
+        for (r in d.prepared) all[keyOf(r)] = r
+        val rows = _selected.value.mapNotNull { all[it] }
+        if (rows.isEmpty()) return
+        _busy.value = true
+        _export.value = ExportUi(running = true)
+        viewModelScope.launch {
+            try {
+                val claims = JSONArray()
+                for (r in rows) {
+                    claims.put(JSONObject().put("month", r.month).put("year", r.year).put("allowance_rate", r.rate).put("deduction", r.deduction).put("due", r.due))
+                }
+                val res = BillRenderer.render(activity, d.profileJson, claims.toString())
+                val ctx = getApplication<Application>()
+                val saved = withContext(Dispatchers.IO) { SchoolsExport.saveToDownloads(ctx, res.filename, "application/pdf", res.bytes) }
+                val ids = rows.filter { it.id > 0L }.map { it.id }
+                if (ids.isNotEmpty()) {
+                    try {
+                        AuthApi.rpc("mark_inspection_allowance_downloaded", JSONObject().put("p_ids", JSONArray(ids)).toString(), repo.accessToken())
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                    }
+                }
+                _selected.value = emptySet()
+                _export.value = ExportUi(saved = saved, message = "Bill saved to Downloads as " + saved.name)
+                refresh()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                val m = e.message ?: ""
+                _export.value = ExportUi(error = if (m.isNotBlank()) "Could not make the bill: " + m else "Could not make the bill. Try again.")
+            } finally {
+                _busy.value = false
             }
         }
     }

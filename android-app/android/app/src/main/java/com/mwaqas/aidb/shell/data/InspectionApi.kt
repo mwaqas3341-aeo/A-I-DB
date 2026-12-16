@@ -7,6 +7,7 @@ import java.util.Locale
 
 /** One month of inspection allowance: the rate, the deduction and what is due. */
 data class IaRow(
+    val id: Long,
     val year: Int,
     val month: Int,
     val rate: Double,
@@ -19,6 +20,7 @@ data class IaRow(
 }
 
 class IaData(
+    val profileJson: String,
     val profile: List<Pair<String, String>>,
     val profileIncomplete: Boolean,
     val rate: Double,
@@ -45,7 +47,7 @@ object InspectionApi {
     fun downloadedLabel(iso: String): String = if (iso.length >= 10) VisitApi.fmtDate(iso.substring(0, 10)) else "—"
 
     private fun toRow(o: JSONObject, saved: Boolean): IaRow =
-        IaRow(o.optInt("year"), o.optInt("month"), o.optDouble("allowance_rate", 0.0), o.optDouble("deduction", 0.0), o.optDouble("due", 0.0), o.str("downloaded_at"), saved)
+        IaRow(o.optLong("id", 0L), o.optInt("year"), o.optInt("month"), o.optDouble("allowance_rate", 0.0), o.optDouble("deduction", 0.0), o.optDouble("due", 0.0), o.str("downloaded_at"), saved)
 
     suspend fun load(userId: String, token: String): IaData {
         val uid = DashboardApi.enc(userId)
@@ -77,7 +79,7 @@ object InspectionApi {
         }
 
         val histArr = rows(
-            "inspection_allowance_deductions?select=year,month,allowance_rate,deduction,due,downloaded_at&user_id=eq.$uid&order=year.desc,month.desc",
+            "inspection_allowance_deductions?select=id,year,month,allowance_rate,deduction,due,downloaded_at&user_id=eq.$uid&order=year.desc,month.desc",
             token,
         )
         val history = ArrayList<IaRow>()
@@ -94,10 +96,10 @@ object InspectionApi {
                 val y = o.optInt("year")
                 val m = o.optInt("month")
                 val existing = history.firstOrNull { it.year == y && it.month == m }
-                prepared.add(existing ?: IaRow(y, m, rate, 0.0, rate, "", false))
+                prepared.add(existing ?: IaRow(0L, y, m, rate, 0.0, rate, "", false))
             }
         }
-        return IaData(items, incomplete, rate, mode, tehsil, wing, prepared, history)
+        return IaData(p.toString(), items, incomplete, rate, mode, tehsil, wing, prepared, history)
     }
 
     // ---- Excel export of the bill history ----------------------------------------------------

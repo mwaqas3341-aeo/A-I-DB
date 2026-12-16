@@ -1,6 +1,8 @@
 package com.mwaqas.aidb.shell
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
@@ -16,8 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -44,6 +48,8 @@ fun InspectionScreen(user: UserProfile, vm: InspectionViewModel, openWeb: (Strin
     val ui by vm.ui.collectAsStateWithLifecycle()
     val exp by vm.export.collectAsStateWithLifecycle()
     val ctx = LocalContext.current
+    val sel by vm.selected.collectAsStateWithLifecycle()
+    val busy by vm.busy.collectAsStateWithLifecycle()
     LaunchedEffect(user.id) { vm.start(user) }
 
     val data = ui.data
@@ -72,7 +78,7 @@ fun InspectionScreen(user: UserProfile, vm: InspectionViewModel, openWeb: (Strin
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (data != null) {
-                IaContent(data, vm, exp.running)
+                IaContent(data, vm, exp.running && !busy, sel)
             } else if (ui.loading) {
                 CircularProgressIndicator(Modifier.align(Alignment.Center), color = MaterialTheme.colorScheme.secondary)
             } else {
@@ -83,11 +89,35 @@ fun InspectionScreen(user: UserProfile, vm: InspectionViewModel, openWeb: (Strin
                 }
             }
         }
+        if (data != null) {
+            val everything = data.prepared + data.history
+            val total = sel.fold(0.0) { acc, k -> acc + (everything.firstOrNull { it.year.toString() + "-" + it.month == k }?.due ?: 0.0) }
+            val activity = ctx.findActivity()
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(sel.size.toString() + " of 4 months ticked", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(InspectionApi.money(total), fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+                Button(
+                    onClick = { if (activity != null) vm.downloadBill(activity) },
+                    enabled = sel.isNotEmpty() && !data.profileIncomplete && !busy && activity != null,
+                ) { Text(if (busy) "Making PDF…" else "Download bill PDF") }
+            }
+        }
     }
 }
 
+private fun Context.findActivity(): Activity? {
+    var c: Context = this
+    while (c is ContextWrapper) {
+        if (c is Activity) return c
+        c = c.baseContext
+    }
+    return null
+}
+
 @Composable
-private fun IaContent(d: IaData, vm: InspectionViewModel, exporting: Boolean) {
+private fun IaContent(d: IaData, vm: InspectionViewModel, exporting: Boolean, sel: Set<String>) {
     LazyColumn(contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         item {
             IaCard {
@@ -129,7 +159,7 @@ private fun IaContent(d: IaData, vm: InspectionViewModel, exporting: Boolean) {
             if (d.prepared.isEmpty()) {
                 item { Text("Nothing prepared yet. Ask your Tehsil Representative to prepare a month's budget.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)) }
             } else {
-                items(d.prepared) { r -> IaMonthCard(r) }
+                items(d.prepared) { r -> IaMonthCard(r, sel.contains(r.year.toString() + "-" + r.month)) { vm.toggle(r) } }
             }
         }
         item {
@@ -143,7 +173,7 @@ private fun IaContent(d: IaData, vm: InspectionViewModel, exporting: Boolean) {
         if (d.history.isEmpty()) {
             item { Text("No records yet.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 4.dp)) }
         } else {
-            items(d.history) { r -> IaMonthCard(r) }
+            items(d.history) { r -> IaMonthCard(r, sel.contains(r.year.toString() + "-" + r.month)) { vm.toggle(r) } }
         }
     }
 }
@@ -167,17 +197,22 @@ private fun IaCard(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun IaMonthCard(r: IaRow) {
+private fun IaMonthCard(r: IaRow, checked: Boolean, onToggle: () -> Unit) {
     IaCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(r.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
-            Text(InspectionApi.money(r.due), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.secondary)
+            Checkbox(checked = checked, onCheckedChange = { onToggle() })
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(r.title, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, modifier = Modifier.weight(1f))
+                    Text(InspectionApi.money(r.due), fontWeight = FontWeight.Bold, fontSize = 15.sp, color = MaterialTheme.colorScheme.secondary)
+                }
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    "Deduction " + InspectionApi.money(r.deduction) + " · Downloaded " + InspectionApi.downloadedLabel(r.downloadedAt),
+                    fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        Spacer(Modifier.height(2.dp))
-        Text(
-            "Deduction " + InspectionApi.money(r.deduction) + " · Downloaded " + InspectionApi.downloadedLabel(r.downloadedAt),
-            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 

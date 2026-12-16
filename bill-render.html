@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=1080, initial-scale=1.0">
+  <title>Bill renderer (used by the Android app)</title>
+  <!-- Headless page: the Android app loads it in a hidden WebView, hands it the signed-in user's profile and the
+       months to bill, and gets the finished PDF back. It runs the SAME bill code as the web portal
+       (js/inspection-allowance.js), so the PDF is identical. Nothing here reads or writes the database. -->
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+</head>
+<body style="margin:0;background:#fff">
+  <div id="iaPdfRenderTarget"></div>
+  <script src="js/inspection-allowance.js"></script>
+  <script>
+    function billToBase64(buf) {
+      var u = new Uint8Array(buf), s = '', step = 0x8000;
+      for (var i = 0; i < u.length; i += step) s += String.fromCharCode.apply(null, u.subarray(i, i + step));
+      return btoa(s);
+    }
+    function billFail(msg) {
+      if (window.NativeBill) window.NativeBill.onError(String(msg));
+    }
+    // Called by the app: renderBill(profileJson, claimsJson)
+    window.renderBill = async function (profileJson, claimsJson) {
+      try {
+        if (typeof html2canvas === 'undefined' || !window.jspdf) throw new Error('PDF libraries could not be loaded (check the internet connection).');
+        iaState.profile = JSON.parse(profileJson);
+        var claims = JSON.parse(claimsJson);
+        var r = await iaBuildAndDownloadBill(claims, false); // false = return the bytes instead of downloading
+        if (window.NativeBill) window.NativeBill.onResult(r.filename, billToBase64(r.bytes));
+      } catch (e) {
+        billFail(e && e.message ? e.message : e);
+      }
+    };
+    window.billRendererReady = true;
+  </script>
+</body>
+</html>
