@@ -68,6 +68,35 @@ object SchoolsExport {
         return if (v == "null" || v == "[]") "" else v
     }
 
+    /** The fixed parts of every workbook we write (types, relations, sheet name, bold-header style). */
+    internal fun writeStaticParts(zip: ZipOutputStream, w: OutputStreamWriter, sheetName: String) {
+        putText(zip, w, "[Content_Types].xml",
+            XML_HEAD + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" +
+                "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
+                "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
+                "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>" +
+                "<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" +
+                "<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>" +
+                "</Types>")
+        putText(zip, w, "_rels/.rels",
+            XML_HEAD + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+                "<Relationship Id=\"rId1\" Type=\"$NS_R/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>")
+        putText(zip, w, "xl/workbook.xml",
+            XML_HEAD + "<workbook xmlns=\"$NS\" xmlns:r=\"$NS_R\"><sheets><sheet name=\"$sheetName\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>")
+        putText(zip, w, "xl/_rels/workbook.xml.rels",
+            XML_HEAD + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
+                "<Relationship Id=\"rId1\" Type=\"$NS_R/worksheet\" Target=\"worksheets/sheet1.xml\"/>" +
+                "<Relationship Id=\"rId2\" Type=\"$NS_R/styles\" Target=\"styles.xml\"/></Relationships>")
+        putText(zip, w, "xl/styles.xml",
+            XML_HEAD + "<styleSheet xmlns=\"$NS\">" +
+                "<fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts>" +
+                "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>" +
+                "<borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders>" +
+                "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>" +
+                "<cellXfs count=\"2\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
+                "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/></cellXfs></styleSheet>")
+    }
+
     /** Builds the workbook for the given list (same filters and search as the screen), all pages. */
     suspend fun buildXlsx(kind: SchoolKind, u: UserProfile, token: String, search: String): ExportResult {
         val extra = Scope.hasExtraScope(u)
@@ -91,31 +120,7 @@ object SchoolsExport {
         val zip = ZipOutputStream(bos)
         val w = OutputStreamWriter(zip, Charsets.UTF_8)
 
-        putText(zip, w, "[Content_Types].xml",
-            XML_HEAD + "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\">" +
-                "<Default Extension=\"rels\" ContentType=\"application/vnd.openxmlformats-package.relationships+xml\"/>" +
-                "<Default Extension=\"xml\" ContentType=\"application/xml\"/>" +
-                "<Override PartName=\"/xl/workbook.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml\"/>" +
-                "<Override PartName=\"/xl/worksheets/sheet1.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml\"/>" +
-                "<Override PartName=\"/xl/styles.xml\" ContentType=\"application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml\"/>" +
-                "</Types>")
-        putText(zip, w, "_rels/.rels",
-            XML_HEAD + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
-                "<Relationship Id=\"rId1\" Type=\"$NS_R/officeDocument\" Target=\"xl/workbook.xml\"/></Relationships>")
-        putText(zip, w, "xl/workbook.xml",
-            XML_HEAD + "<workbook xmlns=\"$NS\" xmlns:r=\"$NS_R\"><sheets><sheet name=\"Schools\" sheetId=\"1\" r:id=\"rId1\"/></sheets></workbook>")
-        putText(zip, w, "xl/_rels/workbook.xml.rels",
-            XML_HEAD + "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">" +
-                "<Relationship Id=\"rId1\" Type=\"$NS_R/worksheet\" Target=\"worksheets/sheet1.xml\"/>" +
-                "<Relationship Id=\"rId2\" Type=\"$NS_R/styles\" Target=\"styles.xml\"/></Relationships>")
-        putText(zip, w, "xl/styles.xml",
-            XML_HEAD + "<styleSheet xmlns=\"$NS\">" +
-                "<fonts count=\"2\"><font><sz val=\"11\"/><name val=\"Calibri\"/></font><font><b/><sz val=\"11\"/><name val=\"Calibri\"/></font></fonts>" +
-                "<fills count=\"2\"><fill><patternFill patternType=\"none\"/></fill><fill><patternFill patternType=\"gray125\"/></fill></fills>" +
-                "<borders count=\"1\"><border><left/><right/><top/><bottom/><diagonal/></border></borders>" +
-                "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>" +
-                "<cellXfs count=\"2\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>" +
-                "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"0\" borderId=\"0\" xfId=\"0\" applyFont=\"1\"/></cellXfs></styleSheet>")
+        writeStaticParts(zip, w, "Schools")
 
         zip.putNextEntry(ZipEntry("xl/worksheets/sheet1.xml"))
         w.write(XML_HEAD + "<worksheet xmlns=\"$NS\"><sheetViews><sheetView workbookViewId=\"0\">" +
@@ -169,6 +174,33 @@ object SchoolsExport {
         zip.finish()
         zip.close()
         return ExportResult(bos.toByteArray(), count)
+    }
+
+    /** A small table (header row + rows of text) as an .xlsx file. Used by the Visit Planner export. */
+    fun buildSimple(sheetName: String, headers: List<String>, rows: List<List<String>>): ByteArray {
+        val bos = ByteArrayOutputStream()
+        val zip = ZipOutputStream(bos)
+        val w = OutputStreamWriter(zip, Charsets.UTF_8)
+        writeStaticParts(zip, w, sheetName)
+        zip.putNextEntry(ZipEntry("xl/worksheets/sheet1.xml"))
+        val sb = StringBuilder()
+        sb.append(XML_HEAD).append("<worksheet xmlns=\"$NS\"><sheetViews><sheetView workbookViewId=\"0\">")
+        sb.append("<pane ySplit=\"1\" topLeftCell=\"A2\" activePane=\"bottomLeft\" state=\"frozen\"/></sheetView></sheetViews><sheetData>")
+        sb.append("<row>")
+        for (h in headers) cell(sb, h, 1)
+        sb.append("</row>")
+        for (r in rows) {
+            sb.append("<row>")
+            for (v in r) cell(sb, v, 0)
+            sb.append("</row>")
+        }
+        sb.append("</sheetData></worksheet>")
+        w.write(sb.toString())
+        w.flush()
+        zip.closeEntry()
+        zip.finish()
+        zip.close()
+        return bos.toByteArray()
     }
 
     /** Saves the bytes into the phone's Downloads folder. */
