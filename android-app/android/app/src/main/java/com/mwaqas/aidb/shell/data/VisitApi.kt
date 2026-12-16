@@ -14,11 +14,25 @@ data class VisitMonth(
     val plannedStatus: String?,
     val actualId: String?,
     val actualStatus: String?,
-    val markaz: String,
+    val plannedMarkaz: String = "",
+    val actualMarkaz: String = "",
+    val startDate: String = "",
+    val privateReason: String = "",
+    val finalized: Boolean = false,
+    val jurDistrict: String = "",
 ) {
     val key: String get() = "$year-$month"
     val title: String get() = VisitApi.MONTHS[(month - 1).coerceIn(0, 11)] + " " + year
+    val markaz: String get() = if (plannedMarkaz.isNotEmpty()) plannedMarkaz else actualMarkaz
 }
+
+/** A holiday or vacation day, as the Excel sheet needs it. */
+data class HolDay(val type: String, val name: String, val vac: Boolean, val first: Boolean, val from: String, val to: String)
+
+/** One line of the holiday summary list under the table. */
+data class HolSummary(val date: String, val type: String, val name: String)
+
+class HolidayBundle(val days: Map<String, HolDay>, val summary: List<HolSummary>)
 
 /** One line of a plan: a school visit, office work, leave or other duty, in a slot of a day. */
 data class VisitEntry(
@@ -52,14 +66,24 @@ object VisitApi {
     /** All the user's saved months, newest first, with the planned and actual record of each month side by side. */
     suspend fun months(userId: String, token: String): List<VisitMonth> {
         val uid = DashboardApi.enc(userId)
-        val planned = rows("visit_planners?select=id,year,month,status,markaz_label&user_id=eq.$uid&order=year.desc,month.desc", token)
+        val planned = rows(
+            "visit_planners?select=id,year,month,status,markaz_label,start_date,private_visit_reason,finalized_at,jur_district" +
+                "&user_id=eq.$uid&order=year.desc,month.desc",
+            token,
+        )
         val actual = rows("visit_actual_plans?select=id,year,month,status,markaz_label&user_id=eq.$uid&order=year.desc,month.desc", token)
         val map = LinkedHashMap<String, VisitMonth>()
         for (i in 0 until planned.length()) {
             val o = planned.getJSONObject(i)
             val y = o.optInt("year")
             val m = o.optInt("month")
-            map["$y-$m"] = VisitMonth(y, m, o.str("id"), o.str("status"), null, null, o.str("markaz_label"))
+            map["$y-$m"] = VisitMonth(
+                year = y, month = m,
+                plannedId = o.str("id"), plannedStatus = o.str("status"), actualId = null, actualStatus = null,
+                plannedMarkaz = o.str("markaz_label"), startDate = o.str("start_date"),
+                privateReason = o.str("private_visit_reason"), finalized = o.str("finalized_at").isNotEmpty(),
+                jurDistrict = o.str("jur_district"),
+            )
         }
         for (i in 0 until actual.length()) {
             val o = actual.getJSONObject(i)
@@ -67,9 +91,9 @@ object VisitApi {
             val m = o.optInt("month")
             val old = map["$y-$m"]
             if (old == null) {
-                map["$y-$m"] = VisitMonth(y, m, null, null, o.str("id"), o.str("status"), o.str("markaz_label"))
+                map["$y-$m"] = VisitMonth(year = y, month = m, plannedId = null, plannedStatus = null, actualId = o.str("id"), actualStatus = o.str("status"), actualMarkaz = o.str("markaz_label"))
             } else {
-                map["$y-$m"] = old.copy(actualId = o.str("id"), actualStatus = o.str("status"), markaz = if (old.markaz.isNotEmpty()) old.markaz else o.str("markaz_label"))
+                map["$y-$m"] = old.copy(actualId = o.str("id"), actualStatus = o.str("status"), actualMarkaz = o.str("markaz_label"))
             }
         }
         return map.values.sortedWith(compareByDescending<VisitMonth> { it.year }.thenByDescending { it.month })
@@ -112,7 +136,7 @@ object VisitApi {
         toEntries(
             rows(
                 "visit_actual_entries?select=visit_date,slot,entry_type,emis_code,school_name,markaz,tehsil,wing,comment,school_type,visit_type" +
-                    "&plan_id=eq.${DashboardApi.enc(planId)}&order=visit_date.asc,slot.asc,created_at.asc&limit=1000",
+                    "&plan_id=eq.${DashboardApi.enc(planId)}&order=visit_date.asc,created_at.asc&limit=1000",
                 token,
             ),
         )
@@ -130,10 +154,19 @@ object VisitApi {
     }
 
     fun visitTypeLabel(t: String): String = when (t) {
-        "monitoring_assessment" -> "Monitoring & assessment"
-        "follow_up" -> "Follow-up"
+        "monitoring_assessment" -> "Online Monitoring / Assessment Visit"
+        "follow_up" -> "Follow Up Visit"
         "" -> ""
         else -> t.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    }
+
+    fun kindLabel(t: String): String = when (t) {
+        "public" -> "Public"
+        "outsourced" -> "Outsourced"
+        "piema" -> "PIEMA"
+        "pef" -> "PEF"
+        "private" -> "Private"
+        else -> ""
     }
 
     fun statusLabel(s: String?): String = if (s.isNullOrBlank()) "" else s.replaceFirstChar { it.uppercase() }
@@ -152,18 +185,94 @@ object VisitApi {
         return SimpleDateFormat("EEEE", Locale.US).format(d)
     }
 
-    // ---- Excel export ----------------------------------------------------------------------
+    // ---- holidays and vacations (for the Excel sheet) ----------------------------------------
 
-    fun exportHeaders(actual: Boolean): List<String> =
-        if (actual) listOf("Date", "Day", "Slot", "Entry", "EMIS code", "School", "School category", "Visit type", "Markaz", "Tehsil", "Wing", "Comment")
-        else listOf("Date", "Day", "Slot", "Entry", "EMIS code", "School", "Markaz", "Tehsil", "Wing", "Visit no.")
+    /** "05 Jun 2026" */
+    fun fmtDate(iso: String): String {
+        val d = parse(iso) ?: return iso
+        return SimpleDateFormat("dd MMM yyyy", Locale.US).format(d)
+    }
 
-    fun exportRows(entries: List<VisitEntry>, actual: Boolean): List<List<String>> =
-        entries.map { e ->
-            if (actual) {
-                listOf(e.date, dayName(e.date), slotLabel(e.slot), typeLabel(e.type), e.emis, e.school, e.schoolType.uppercase(Locale.US), visitTypeLabel(e.visitType), e.markaz, e.tehsil, e.wing, e.comment)
-            } else {
-                listOf(e.date, dayName(e.date), slotLabel(e.slot), typeLabel(e.type), e.emis, e.school, e.markaz, e.tehsil, e.wing, e.sequence)
+    fun holText(h: HolDay): String =
+        if (h.vac) {
+            if (Regex("^(summer|winter) vacation$", RegexOption.IGNORE_CASE).matches(h.name)) fmtDate(h.from) + " – " + fmtDate(h.to)
+            else h.name + " (" + fmtDate(h.from) + " – " + fmtDate(h.to) + ")"
+        } else h.name
+
+    private fun pad2(n: Int): String = String.format(Locale.US, "%02d", n)
+
+    private fun daysInMonth(year: Int, month: Int): Int {
+        val c = java.util.Calendar.getInstance(java.util.TimeZone.getTimeZone("UTC"))
+        c.clear()
+        c.set(year, month - 1, 1)
+        return c.getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+    }
+
+    private fun addVacation(days: MutableMap<String, HolDay>, year: Int, month: Int, type: String, name: String, from: String, to: String) {
+        val first = "$year-" + pad2(month) + "-01"
+        val last = "$year-" + pad2(month) + "-" + pad2(daysInMonth(year, month))
+        val a = if (from > first) from else first
+        val b = if (to < last) to else last
+        if (a > b) return
+        val da = a.substring(8, 10).toInt()
+        val db = b.substring(8, 10).toInt()
+        for (d in da..db) {
+            val iso = "$year-" + pad2(month) + "-" + pad2(d)
+            days[iso] = HolDay("vacation_$type", name, true, iso == a, from, to)
+        }
+    }
+
+    private fun summaryOf(days: Map<String, HolDay>): List<HolSummary> {
+        val out = ArrayList<HolSummary>()
+        for ((d, h) in days) {
+            if (h.vac && !h.first) continue
+            out.add(HolSummary(if (h.vac) h.from else d, h.type, holText(h)))
+        }
+        return out.sortedBy { it.date }
+    }
+
+    /** Holidays and vacations of a planned (tentative) month, as the planner stores them. */
+    suspend fun plannedHolidays(userId: String, plannerId: String, year: Int, month: Int, token: String): HolidayBundle {
+        val days = LinkedHashMap<String, HolDay>()
+        val hl = rows("visit_planner_holidays?select=holiday_date,holiday_type,name&planner_id=eq.${DashboardApi.enc(plannerId)}&order=holiday_date.asc", token)
+        for (i in 0 until hl.length()) {
+            val o = hl.getJSONObject(i)
+            days[o.str("holiday_date")] = HolDay(o.str("holiday_type"), o.str("name"), false, false, "", "")
+        }
+        val ms = "$year-" + pad2(month) + "-01"
+        val me = "$year-" + pad2(month) + "-" + pad2(daysInMonth(year, month))
+        val vs = rows(
+            "visit_vacations?select=vacation_type,start_date,end_date,name&user_id=eq.${DashboardApi.enc(userId)}" +
+                "&start_date=lte.$me&end_date=gte.$ms&order=start_date.asc",
+            token,
+        )
+        for (i in 0 until vs.length()) {
+            val o = vs.getJSONObject(i)
+            addVacation(days, year, month, o.str("vacation_type"), o.str("name"), o.str("start_date"), o.str("end_date"))
+        }
+        return HolidayBundle(days, summaryOf(days))
+    }
+
+    /** Holidays and vacations that apply to an actual-visits month (same database functions as the web portal). */
+    suspend fun actualHolidays(year: Int, month: Int, token: String): HolidayBundle {
+        val days = LinkedHashMap<String, HolDay>()
+        val body = JSONObject().put("p_year", year).put("p_month", month).toString()
+        val r1 = AuthApi.rpc("visit_effective_holidays", body, token)
+        if (r1.code in 200..299) {
+            val hl = JSONArray(r1.body)
+            for (i in 0 until hl.length()) {
+                val o = hl.getJSONObject(i)
+                days[o.str("holiday_date")] = HolDay(o.str("holiday_type"), o.str("name"), false, false, "", "")
             }
         }
+        val r2 = AuthApi.rpc("visit_effective_vacations", body, token)
+        if (r2.code in 200..299) {
+            val vs = JSONArray(r2.body)
+            for (i in 0 until vs.length()) {
+                val o = vs.getJSONObject(i)
+                addVacation(days, year, month, o.str("vacation_type"), o.str("name"), o.str("start_date"), o.str("end_date"))
+            }
+        }
+        return HolidayBundle(days, summaryOf(days))
+    }
 }

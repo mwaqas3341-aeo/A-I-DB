@@ -75,6 +75,10 @@ object AuthApi {
     suspend fun get(path: String, accessToken: String, extra: Map<String, String> = emptyMap()): HttpResult =
         withContext(Dispatchers.IO) { Http.request("GET", Backend.URL + "/rest/v1/" + path, headers(accessToken, extra)) }
 
+    /** Calls a database function (POST /rpc/name) as the signed-in user. */
+    suspend fun rpc(name: String, jsonBody: String, accessToken: String): HttpResult =
+        withContext(Dispatchers.IO) { Http.request("POST", Backend.URL + "/rest/v1/rpc/" + name, headers(accessToken), jsonBody) }
+
     suspend fun fetchProfile(userId: String, accessToken: String): JSONObject? {
         val r = get("app_users?id=eq.$userId&select=*", accessToken)
         if (r.code !in 200..299) return null

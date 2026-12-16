@@ -12,6 +12,8 @@ import com.mwaqas.aidb.shell.auth.userMessage
 import com.mwaqas.aidb.shell.data.SchoolsExport
 import com.mwaqas.aidb.shell.data.VisitApi
 import com.mwaqas.aidb.shell.data.VisitEntry
+import com.mwaqas.aidb.shell.data.VisitExcel
+import com.mwaqas.aidb.shell.data.VisitExcelInput
 import com.mwaqas.aidb.shell.data.VisitMonth
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,7 +21,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.util.Locale
 
 data class VisitsUi(
     val loading: Boolean = false,
@@ -95,30 +96,35 @@ class VisitsViewModel(app: Application) : AndroidViewModel(app) {
         _export.value = ExportUi()
     }
 
-    /** Saves the shown plan (planned or actual) as an Excel file in Downloads. */
+    /** Saves the shown plan (planned or actual) as an Excel file in Downloads, laid out like the web portal's file. */
     fun exportMonth() {
         val d = _detail.value
         val m = d.month ?: return
+        val u = user ?: return
         if (_export.value.running || d.entries.isEmpty()) return
         val actual = d.showActual
         val entries = d.entries
         _export.value = ExportUi(running = true)
         viewModelScope.launch {
             try {
-                val bytes = withContext(Dispatchers.Default) {
-                    SchoolsExport.buildSimple(
-                        if (actual) "Actual visits" else "Visit plan",
-                        VisitApi.exportHeaders(actual),
-                        VisitApi.exportRows(entries, actual),
-                    )
-                }
+                val token = repo.accessToken()
+                val hol = if (actual) VisitApi.actualHolidays(m.year, m.month, token)
+                else VisitApi.plannedHolidays(u.id, m.plannedId ?: "", m.year, m.month, token)
+                val hdr = VisitExcel.header(entries, actual, if (actual) m.actualMarkaz else m.plannedMarkaz, u, m.jurDistrict)
+                val reason = if (actual) (if (m.finalized) m.privateReason else "") else m.privateReason
+                val input = VisitExcelInput(
+                    actual, m.year, m.month, if (actual) "" else m.startDate,
+                    hdr.gender, hdr.markaz, hdr.district, entries, hol.days, hol.summary, reason,
+                )
+                val bytes = withContext(Dispatchers.Default) { VisitExcel.build(input) }
                 val ctx = getApplication<Application>()
-                val name = "Visit_" + (if (actual) "Actual_" else "Plan_") + m.year + "-" + String.format(Locale.US, "%02d", m.month) + ".xlsx"
+                val name = VisitExcel.fileName(input)
                 val saved = withContext(Dispatchers.IO) { SchoolsExport.saveToDownloads(ctx, name, SchoolsExport.XLSX_MIME, bytes) }
                 _export.value = ExportUi(saved = saved, message = "Saved to Downloads as " + saved.name)
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
-                _export.value = ExportUi(error = "Could not create the Excel file. Try again.")
+                val msg = if (e is NetworkException || e is AuthException) friendly(e) else "Could not create the Excel file. Try again."
+                _export.value = ExportUi(error = msg)
             }
         }
     }

@@ -169,7 +169,7 @@ private fun MonthDetail(d: VisitDetailUi, exp: ExportUi, ctx: Context, vm: Visit
                     contentPadding = PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    items(groups) { g -> DayCard(g.first, g.second) }
+                    items(groups) { g -> DayCard(g.first, g.second, !d.showActual) }
                 }
             }
         }
@@ -177,7 +177,7 @@ private fun MonthDetail(d: VisitDetailUi, exp: ExportUi, ctx: Context, vm: Visit
 }
 
 @Composable
-private fun DayCard(date: String, list: List<VisitEntry>) {
+private fun DayCard(date: String, list: List<VisitEntry>, showSlot: Boolean) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
@@ -189,10 +189,12 @@ private fun DayCard(date: String, list: List<VisitEntry>) {
             for (e in list) {
                 Spacer(Modifier.height(8.dp))
                 Row(verticalAlignment = Alignment.Top) {
-                    Text(
-                        VisitApi.slotLabel(e.slot), fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.width(64.dp),
-                    )
+                    if (showSlot) {
+                        Text(
+                            VisitApi.slotLabel(e.slot), fontSize = 12.sp, color = MaterialTheme.colorScheme.secondary,
+                            modifier = Modifier.width(64.dp),
+                        )
+                    }
                     Column(Modifier.weight(1f)) {
                         if (e.type == "school") {
                             Text(e.school.ifBlank { "(school)" }, fontSize = 14.sp, fontWeight = FontWeight.Medium)
