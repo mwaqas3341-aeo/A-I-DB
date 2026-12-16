@@ -44,7 +44,31 @@ object InspectionApi {
 
     fun money(v: Double): String = "PKR " + String.format(Locale.US, "%,.0f", v)
 
-    fun downloadedLabel(iso: String): String = if (iso.length >= 10) VisitApi.fmtDate(iso.substring(0, 10)) else "—"
+    /** Like the web portal's toLocaleDateString(): the phone's own short date format, or a dash. */
+    fun downloadedLabel(iso: String): String {
+        if (iso.length < 10) return "—"
+        return try {
+            val d = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(iso.substring(0, 10))
+            if (d == null) "—" else java.text.DateFormat.getDateInstance(java.text.DateFormat.SHORT, Locale.getDefault()).format(d)
+        } catch (e: Exception) {
+            "—"
+        }
+    }
+
+    /** Individual mode: saves the user's months and deductions (same database function as the web portal) and returns the saved months. */
+    suspend fun submitIndividual(entriesJson: String, token: String): Pair<Double, List<IaRow>> {
+        val r = AuthApi.rpc("submit_my_inspection_allowance", "{\"p_entries\":" + entriesJson + "}", token)
+        if (r.code !in 200..299) {
+            val msg = try { JSONObject(r.body).optString("message", "") } catch (e: Exception) { "" }
+            throw Exception(if (msg.isNotBlank()) msg else "Could not save your bill.")
+        }
+        val o = JSONObject(r.body)
+        val rate = o.optDouble("rate", 0.0)
+        val arr = o.optJSONArray("entries") ?: JSONArray()
+        val out = ArrayList<IaRow>()
+        for (i in 0 until arr.length()) out.add(toRow(arr.getJSONObject(i), true))
+        return Pair(rate, out)
+    }
 
     private fun toRow(o: JSONObject, saved: Boolean): IaRow =
         IaRow(o.optLong("id", 0L), o.optInt("year"), o.optInt("month"), o.optDouble("allowance_rate", 0.0), o.optDouble("deduction", 0.0), o.optDouble("due", 0.0), o.str("downloaded_at"), saved)
@@ -100,13 +124,5 @@ object InspectionApi {
             }
         }
         return IaData(p.toString(), items, incomplete, rate, mode, tehsil, wing, prepared, history)
-    }
-
-    // ---- Excel export of the bill history ----------------------------------------------------
-
-    fun exportHeaders(): List<String> = listOf("Month", "Year", "Allowance rate", "Deduction", "Due", "Downloaded")
-
-    fun exportRows(history: List<IaRow>): List<List<String>> = history.map {
-        listOf(VisitApi.MONTHS[(it.month - 1).coerceIn(0, 11)], it.year.toString(), String.format(Locale.US, "%.0f", it.rate), String.format(Locale.US, "%.0f", it.deduction), String.format(Locale.US, "%.0f", it.due), downloadedLabel(it.downloadedAt).replace("—", ""))
     }
 }
