@@ -19,6 +19,7 @@ class NativeShellActivity : ComponentActivity() {
     private val dashVm: DashboardViewModel by viewModels()
     private val schoolsVm: SchoolsViewModel by viewModels()
     private val visitsVm: VisitsViewModel by viewModels()
+    private val inspectionVm: InspectionViewModel by viewModels()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -29,6 +30,7 @@ class NativeShellActivity : ComponentActivity() {
                     dash = dashVm,
                     schools = schoolsVm,
                     visits = visitsVm,
+                    inspection = inspectionVm,
                     versionName = readVersionName(),
                     onOpenWeb = { route, cnic -> openWeb(route, cnic) },
                     onClose = { finish() },

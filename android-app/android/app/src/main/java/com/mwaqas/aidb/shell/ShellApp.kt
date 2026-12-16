@@ -98,7 +98,7 @@ private fun NavHostController.goTop(route: String) {
 
 /** Decides between loading, sign-in and the signed-in app. [onOpenWeb] gets (route, cnic to prefill). */
 @Composable
-fun ShellRoot(vm: AuthViewModel, dash: DashboardViewModel, schools: SchoolsViewModel, visits: VisitsViewModel, versionName: String, onOpenWeb: (String?, String?) -> Unit, onClose: () -> Unit) {
+fun ShellRoot(vm: AuthViewModel, dash: DashboardViewModel, schools: SchoolsViewModel, visits: VisitsViewModel, inspection: InspectionViewModel, versionName: String, onOpenWeb: (String?, String?) -> Unit, onClose: () -> Unit) {
     val state by vm.state.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
@@ -115,7 +115,7 @@ fun ShellRoot(vm: AuthViewModel, dash: DashboardViewModel, schools: SchoolsViewM
             onTyping = { vm.clearError() },
             onOpenWeb = { onOpenWeb(null, null) },
         )
-        is AuthState.SignedIn -> ShellApp(vm, dash, schools, visits, s.user, s.offline, versionName, onOpenWeb, onClose)
+        is AuthState.SignedIn -> ShellApp(vm, dash, schools, visits, inspection, s.user, s.offline, versionName, onOpenWeb, onClose)
     }
 }
 
@@ -125,6 +125,7 @@ fun ShellApp(
     dash: DashboardViewModel,
     schools: SchoolsViewModel,
     visits: VisitsViewModel,
+    inspection: InspectionViewModel,
     user: UserProfile,
     offline: Boolean,
     versionName: String,
@@ -264,6 +265,7 @@ fun ShellApp(
                         val m = modules.firstOrNull { it.id == backEntry.arguments?.getString("id") }
                         if (m?.id == "school-data") SchoolsScreen(user, schools, openWeb)
                         else if (m?.id == "visit-planner") VisitPlannerScreen(user, visits, openWeb)
+                        else if (m?.id == "inspection") InspectionScreen(user, inspection, openWeb)
                         else ModuleScreen(m, openWeb)
                     }
                 }
