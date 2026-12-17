@@ -191,6 +191,13 @@ Security, not just the UI.
 
 ---
 
+## Android app
+
+The A-I-DB Android app (native Kotlin screens + this web portal) lives in `android-app/`. Its progress, plan, working
+rules (every web download/upload/button/filter must exist on Android in the same format), methods and decisions are
+kept in **[android-app/ANDROID_PROGRESS.md](android-app/ANDROID_PROGRESS.md)** — update it with every Android change.
+Any change to a module on the web or in Supabase must be mirrored in the app and noted there.
+
 ## 4. Setup
 
 1. **Backend** — Supabase project with the `app_users` / schools / staff

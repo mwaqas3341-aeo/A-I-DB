@@ -1,0 +1,93 @@
+# A-I-DB Android app — progress, plan and working rules
+
+Last updated: 17 December 2026 (build 21 pending). This file is the single place that says what is done, what is in
+progress, what remains, which methods are used and what was decided. **Update it in the same commit as every
+Android change.**
+
+## 1. Standing rules (from the project owner)
+
+1. **Every module follows these rules**, not only the one being worked on.
+2. **Every download and upload feature of the web portal must exist in the Android app, with the file format unchanged**
+   (same layout, columns, headings, file names as the web).
+3. **Every button name, label, filter and message in the native screens must match the web portal.**
+4. **Any change or new module added on GitHub or Supabase must be mirrored in the Android app as soon as it is added**
+   (add it to the parity table below the same day).
+5. Each module is built **full native, read-only first, then writes** (forms, edits, imports, uploads).
+6. Modules not yet native open the web portal directly (no dead ends).
+
+## 2. How the app is built and shipped
+
+| Piece | What it is |
+|---|---|
+| Web layer | `index.html` + `js/` served from GitHub Pages, shown inside the Android app (Capacitor). |
+| Native shell | Kotlin + Jetpack Compose in `android-app/android/app/src/main/java/com/mwaqas/aidb/shell/`. |
+| Per module | `data/<Module>Api.kt` (PostgREST/RPC with the user's JWT) + `<Module>ViewModel.kt` + `<Module>Screen.kt`; status set in `Modules.kt`; dispatched from `ShellApp.kt`; created in `NativeShellActivity.kt`. |
+| Release | Push to `main` → GitHub Actions **Build Android APK (Gradle)** → **Publish update manifest** (`app-update/update.json`, versionCode = 100 + run number) → phones show the update banner. APK: `releases/download/apk-latest/A-I-DB.apk`. |
+| Signing key | Must be backed up; losing it forces every user to reinstall. |
+
+### Methods in use
+- **Data**: native screens call the same tables/RPCs as `js/api.js`; row-level security decides what each user sees. Where the web filters an admin's own rows (e.g. Visit Planner `user_id`), the app filters too.
+- **Excel files**: written natively, no library. `data/XlsxStyled.kt` (`XlsxSheet`: merged cells, fills, borders, widths, print area, dates) for official layouts; `SchoolsExport.buildXlsx/buildSimple` for tables. Layouts are ported from the web's ExcelJS/SheetJS code (`js/visit-planner-excel.js`, `js/school-export.js`).
+- **Pixel-exact PDFs**: the web portal's own JS is run in a hidden WebView on the headless page **`bill-render.html`** (loads `js/inspection-allowance.js`, `js/performance.js`, html2canvas, jsPDF). `data/BillRenderer.kt` (one-shot) and `data/PerfEngine.kt` (kept open) talk to it. The PDF is therefore identical to the web's. Reuse this for any other web PDF.
+- **Testing without a phone**: the headless page is run in Chromium/Playwright; Excel files are opened with openpyxl; Kotlin is checked by bracket balance and by the GitHub Actions build result (Kotlin cannot be compiled outside Actions).
+- **Parity method**: read the web module's `index.html` markup and `js/*.js`, copy labels/messages exactly, port rules, then compare outputs side by side on a phone.
+
+### Decisions taken
+- Unconverted modules open the web portal straight away; the app waits ~10 minutes for the web sign-in before applying the requested route.
+- No features are added that the web does not have (e.g. no Excel export on Inspection Allowance bill history).
+- Tabs/screens not native yet show "Open on web" instead of being hidden.
+- Individual-mode bills save through `submit_my_inspection_allowance`; collective downloads call `mark_inspection_allowance_downloaded` (same as the web).
+- Security (Dec 2026): signed-out (anon) EXECUTE revoked on public security-definer functions, except `get_login_email` and RLS helper functions (`supabase/security/2026-12-16_revoke_anon_execute.sql`; rollback = `GRANT EXECUTE … TO anon`).
+
+## 3. Status by module
+
+Legend: ✅ native and confirmed · 🟡 native, waiting for phone test · 🔧 in progress · ⬜ not started (opens web)
+
+| Module | Web feature | Native status |
+|---|---|---|
+| Sign-in / session | CNIC + password, refresh, roles | ✅ |
+| Update system | Banner, checksum, installer, notices | 🟡 (web layer; native update screens = Phase 5) |
+| Dashboard | School counts, quick cards, links, news | 🟡 read-only |
+| School General Data | 6 lists (SED, Outsourced, PEF, PIEMA, Private, Academies), search, detail, Export Excel | ✅ read-only + export · ⬜ edit/import/upload |
+| Visit Planner | Planned / Actual months, day entries, Excel export in the web layout | ✅ read-only + export · ⬜ generate plan, edit, finalize, add actual visit, print |
+| Inspection Allowance — My Bill | Details, rate, collective/individual wizard, Net Total, bill PDF, Bill History | 🟡 (bill PDF confirmed good) |
+| Inspection Allowance — Performance Certificate | Months, Open/Closed, KPI table, totals, certificate PDF, preselect after bill | 🟡 |
+| Inspection Allowance — Prepare Budget (TR/admin) | | ⬜ |
+| Inspection Allowance — AEO Bills & Performance (TR/admin) | | ⬜ |
+| Fund Records (NSB / FTF) | | ⬜ next |
+| Staff Statement (HR) | | ⬜ |
+| Dispatch Register | | ⬜ (tables location to confirm) |
+| Admin Panel | | ⬜ |
+| Portal Tools | | ⬜ |
+| My Profile / password | | ⬜ |
+
+### Cross-cutting remaining
+- One shared sign-in between native screens and the web portal (design needed: shared refresh tokens can sign users out everywhere).
+- Native update screens (Phase 5), dark mode, Urdu / right-to-left screens, offline behaviour of native screens.
+- Phase 6: real devices (Android 7–15), slow/dropped networks, non-administrator roles (self-test with an ordinary AEO account).
+- Writes for every module that is read-only today.
+
+## 4. Open housekeeping
+- Delete Supabase edge functions `cert-recovery-scan-temp` and `hr-diag-tmp`; turn on leaked-password protection (Auth settings).
+- Revoke the GitHub token that was pasted in chat; keep the signing key backed up.
+- `public_schools` and a few small tables are readable by signed-out users (policy `true`) — decide whether to close.
+- Phone confirmations still outstanding: in-app update install, Downloads saving, printing, Google Drive return, offline mode, PDF upload, Dashboard.
+
+## 5. Parity checklist for each module (copy and fill in)
+```
+Module:
+Web tabs/screens:           (names exactly as on the web)
+Buttons and their labels:
+Filters / search / dropdowns:
+Messages and warnings:
+Downloads (file names, formats):
+Uploads / imports:
+Roles who see it:
+Supabase tables / RPCs used:
+Native: read-only ☐   writes ☐   downloads ☐   uploads ☐   tested on phone ☐
+```
+
+## 6. Change log (newest first)
+- 17 Dec 2026 — Inspection Allowance Performance Certificate tab; bill-render.html extended (`perfNative`).
+- 16 Dec 2026 — Inspection Allowance My Bill rebuilt to match the web; bill PDF via hidden page; Visit Planner Excel in the web layout; security migration applied.
+- 15 Dec 2026 — School General Data lists + Export Excel; Visit Planner (read-only); Inspection Allowance read-only; modules open web directly.
