@@ -22,12 +22,16 @@
     <span id="perfGrandTotalDisplay"></span>
     <div id="perf_aeoTargetBanner"></div>
     <div id="perf_queueBanner"></div>
+    <select id="bp_recipient"><option value="DEO">District Education Officer</option><option value="CEO">Chief Executive Officer (DEA)</option></select>
   </div>
+  <div id="bpPdfRenderTarget" style="position:fixed;left:-9999px;top:0;width:794px;background:#fff"></div>
   <script>
     window.showToast = window.showToast || function () {};
   </script>
   <script src="js/inspection-allowance.js"></script>
   <script src="js/performance.js"></script>
+  <script src="js/budget-pdf-assets.js"></script>
+  <script src="js/budget-preparation.js"></script>
   <script>
     function billToBase64(buf) {
       var u = new Uint8Array(buf), s = '', step = 0x8000;
@@ -139,6 +143,29 @@
           var label = months.map(function (m) { return IA_MONTH_NAMES[m - 1]; }).join('-');
           var filename = 'Performance_Certificate_' + iaState.profile.personal_no + '_' + label + '_' + year + '.pdf';
           if (window.NativeBill) window.NativeBill.onResult(filename, billToBase64(bytes));
+        } catch (e) {
+          billFail(e && e.message ? e.message : e);
+        }
+      }
+    };
+
+    // ── Prepare Budget letter: the app draws the screen, this page builds the letter and PDF with the web portal's own code ──
+    window.bpNative = {
+      setup: function (rosterJson, rate, tehsil, wing, year, recipient) {
+        bpState.roster = JSON.parse(rosterJson);
+        bpState.rate = Number(rate) || 25000;
+        bpState.tehsil = tehsil; bpState.wing = wing; bpState.year = Number(year);
+        document.getElementById('bp_recipient').value = recipient || 'DEO';
+        return 'ok';
+      },
+      html: function (periodJson, entriesJson) {
+        return bpBuildLetterHtml({ periodMonths: JSON.parse(periodJson), entries: JSON.parse(entriesJson) });
+      },
+      pdf: async function (periodJson, entriesJson, filename) {
+        try {
+          if (typeof html2canvas === 'undefined' || !window.jspdf) throw new Error('PDF libraries could not be loaded (check the internet connection).');
+          var b64 = await bpRenderHtmlToPdfBase64(bpNative.html(periodJson, entriesJson));
+          if (window.NativeBill) window.NativeBill.onResult(filename, b64);
         } catch (e) {
           billFail(e && e.message ? e.message : e);
         }

@@ -1,6 +1,6 @@
 # A-I-DB Android app — progress, plan and working rules
 
-Last updated: 17 December 2026 (build 21 pending). This file is the single place that says what is done, what is in
+Last updated: 17 December 2026. This file is the single place that says what is done, what is in
 progress, what remains, which methods are used and what was decided. **Update it in the same commit as every
 Android change.**
 
@@ -52,7 +52,7 @@ Legend: ✅ native and confirmed · 🟡 native, waiting for phone test · 🔧 
 | Visit Planner | Planned / Actual months, day entries, Excel export in the web layout | ✅ read-only + export · ⬜ generate plan, edit, finalize, add actual visit, print |
 | Inspection Allowance — My Bill | Details, rate, collective/individual wizard, Net Total, bill PDF, Bill History | 🟡 (bill PDF confirmed good) |
 | Inspection Allowance — Performance Certificate | Months, Open/Closed, KPI table, totals, certificate PDF, preselect after bill | 🟡 |
-| Inspection Allowance — Prepare Budget (TR/admin) | | ⬜ |
+| Inspection Allowance — Prepare Budget (TR/admin) | Tehsil/Wing/Year, Letter Recipient, Google Connection, months (up to 4), roster with deductions + fairness warning, PDF Output (cumulative/separate), Preview Budget, Confirm & Prepare Budget (saves, letter PDF, email) | 🟡 |
 | Inspection Allowance — AEO Bills & Performance (TR/admin) | | ⬜ |
 | Fund Records (NSB / FTF) | | ⬜ next |
 | Staff Statement (HR) | | ⬜ |
@@ -88,6 +88,7 @@ Native: read-only ☐   writes ☐   downloads ☐   uploads ☐   tested on pho
 ```
 
 ## 6. Change log (newest first)
+- 17 Dec 2026 — Inspection Allowance Prepare Budget tab (letter PDF from the web's budget-preparation.js via bill-render.html `bpNative`; emailing through the `send-budget-pdf` edge function with the user's token).
 - 17 Dec 2026 — Inspection Allowance Performance Certificate tab; bill-render.html extended (`perfNative`).
 - 16 Dec 2026 — Inspection Allowance My Bill rebuilt to match the web; bill PDF via hidden page; Visit Planner Excel in the web layout; security migration applied.
 - 15 Dec 2026 — School General Data lists + Export Excel; Visit Planner (read-only); Inspection Allowance read-only; modules open web directly.

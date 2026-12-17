@@ -93,11 +93,14 @@ class PerfEngine(private val activity: Activity) {
     }
 
     /** Makes the certificate PDF for the months currently chosen on the page. */
-    suspend fun build(): BillRenderer.Result {
+    suspend fun build(): BillRenderer.Result = generate("perfNative.build()")
+
+    /** Runs JavaScript on the page that ends by handing a finished PDF back (NativeBill.onResult) and returns it. */
+    suspend fun generate(js: String): BillRenderer.Result {
         withTimeout(60000L) { ready.await() }
         val d = CompletableDeferred<BillRenderer.Result>()
         pending = d
-        withContext(Dispatchers.Main) { web?.evaluateJavascript("perfNative.build()", null) }
+        withContext(Dispatchers.Main) { web?.evaluateJavascript(js, null) }
         return withTimeout(120000L) { d.await() }
     }
 

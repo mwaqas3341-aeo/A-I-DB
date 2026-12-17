@@ -75,6 +75,10 @@ object AuthApi {
     suspend fun get(path: String, accessToken: String, extra: Map<String, String> = emptyMap()): HttpResult =
         withContext(Dispatchers.IO) { Http.request("GET", Backend.URL + "/rest/v1/" + path, headers(accessToken, extra)) }
 
+    /** Calls an edge function (POST /functions/v1/name) as the signed-in user. */
+    suspend fun postFunction(name: String, jsonBody: String, accessToken: String): HttpResult =
+        withContext(Dispatchers.IO) { Http.request("POST", Backend.URL + "/functions/v1/" + name, headers(accessToken), jsonBody) }
+
     /** Calls a database function (POST /rpc/name) as the signed-in user. */
     suspend fun rpc(name: String, jsonBody: String, accessToken: String): HttpResult =
         withContext(Dispatchers.IO) { Http.request("POST", Backend.URL + "/rest/v1/rpc/" + name, headers(accessToken), jsonBody) }
