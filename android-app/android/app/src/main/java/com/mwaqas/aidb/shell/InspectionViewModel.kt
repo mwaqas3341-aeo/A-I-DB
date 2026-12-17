@@ -26,6 +26,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
 
+/** Months of a just-made bill that the Performance Certificate tab opens with (and locks), like the web portal. */
+data class PerfPreselect(val year: Int, val months: List<Int>, val otherLabel: String)
+
 data class InspectionUi(
     val loading: Boolean = false,
     val data: IaData? = null,
@@ -57,6 +60,9 @@ class InspectionViewModel(app: Application) : AndroidViewModel(app) {
     val indCount: StateFlow<Int> = _indCount.asStateFlow()
     private val _ind = MutableStateFlow<List<IndEntry>>(emptyList())
     val ind: StateFlow<List<IndEntry>> = _ind.asStateFlow()
+
+    private val _perfPre = MutableStateFlow<PerfPreselect?>(null)
+    val perfPreselect: StateFlow<PerfPreselect?> = _perfPre.asStateFlow()
 
     private var user: UserProfile? = null
 
@@ -265,7 +271,44 @@ class InspectionViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         _export.value = ExportUi(saved = saved, message = okMessage + " (" + saved.name + ")")
+        setPreselect(rows)
         refresh()
+    }
+
+    fun consumePreselect() {
+        _perfPre.value = null
+    }
+
+    private fun setPreselect(rows: List<IaRow>) {
+        if (rows.isEmpty()) return
+        val counts = LinkedHashMap<Int, Int>()
+        for (r in rows) counts[r.year] = (counts[r.year] ?: 0) + 1
+        var primary = rows[0].year
+        for ((y, c) in counts) if (c > (counts[primary] ?: 0)) primary = y
+        val months = rows.filter { it.year == primary }.map { it.month }
+        val others = rows.filter { it.year != primary }.joinToString(", ") { com.mwaqas.aidb.shell.data.VisitApi.MONTHS[it.month - 1] + " " + it.year }
+        _perfPre.value = PerfPreselect(primary, months, others)
+    }
+
+    /** The 12 months of [year] for the certificate page (prepared flag, deduction, due). */
+    suspend fun perfMonthsJson(year: Int): String {
+        val d = _ui.value.data ?: throw Exception("Your bill details are not loaded yet.")
+        val u = user ?: throw Exception("Not signed in.")
+        return InspectionApi.perfMonthsJson(u.id, d.tehsil, d.wing, year, d.rate, repo.accessToken())
+    }
+
+    /** Saves a finished Performance Certificate PDF to Downloads. */
+    fun saveCertificate(name: String, bytes: ByteArray) {
+        viewModelScope.launch {
+            try {
+                val ctx = getApplication<Application>()
+                val saved = withContext(Dispatchers.IO) { SchoolsExport.saveToDownloads(ctx, name, "application/pdf", bytes) }
+                _export.value = ExportUi(saved = saved, message = "Certificate downloaded. (" + saved.name + ")")
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                _export.value = ExportUi(error = "Error generating certificate: could not save the file.")
+            }
+        }
     }
 
     fun dismissExport() {

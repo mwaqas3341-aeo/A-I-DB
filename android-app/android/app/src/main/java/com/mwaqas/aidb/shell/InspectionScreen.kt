@@ -77,6 +77,9 @@ fun InspectionScreen(user: UserProfile, vm: InspectionViewModel, openWeb: (Strin
     val ctx = LocalContext.current
     var tab by rememberSaveable { mutableStateOf("myBill") }
     LaunchedEffect(user.id) { vm.start(user) }
+    val preselect by vm.perfPreselect.collectAsStateWithLifecycle()
+    // after a bill is made the web portal opens the Performance Certificate tab with the same months
+    LaunchedEffect(preselect) { if (preselect != null) tab = "performance" }
 
     val showTr = user.isAdmin || user.trScopes.isNotEmpty()
     val data = ui.data
@@ -113,7 +116,9 @@ fun InspectionScreen(user: UserProfile, vm: InspectionViewModel, openWeb: (Strin
             }
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
-            if (tab != "myBill") {
+            if (tab == "performance" && data != null) {
+                PerformanceTab(data, vm, ctx.findActivity())
+            } else if (tab != "myBill") {
                 Column(Modifier.align(Alignment.Center).padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         when (tab) {

@@ -12,7 +12,22 @@
 </head>
 <body style="margin:0;background:#fff">
   <div id="iaPdfRenderTarget"></div>
+  <!-- stand-ins for the web page's elements that js/performance.js writes into (the app draws its own screens) -->
+  <div style="display:none">
+    <select id="perf_year"></select>
+    <div id="perfMonthsGrid"></div>
+    <div id="perf_monthWarn"></div>
+    <div id="perfConfigPanels"></div>
+    <button id="perf_downloadBtn"></button>
+    <span id="perfGrandTotalDisplay"></span>
+    <div id="perf_aeoTargetBanner"></div>
+    <div id="perf_queueBanner"></div>
+  </div>
+  <script>
+    window.showToast = window.showToast || function () {};
+  </script>
   <script src="js/inspection-allowance.js"></script>
+  <script src="js/performance.js"></script>
   <script>
     function billToBase64(buf) {
       var u = new Uint8Array(buf), s = '', step = 0x8000;
@@ -32,6 +47,101 @@
         if (window.NativeBill) window.NativeBill.onResult(r.filename, billToBase64(r.bytes));
       } catch (e) {
         billFail(e && e.message ? e.message : e);
+      }
+    };
+
+    // ── Performance Certificate: the app draws the screen, this page runs the web portal's own certificate logic ──
+    window.perfNative = {
+      init: function (profileJson, rate, year, monthsJson, preselectJson) {
+        iaState.profile = JSON.parse(profileJson);
+        iaState.rate = Number(rate) || 25000;
+        document.getElementById('perf_year').innerHTML = '<option value="' + year + '" selected>' + year + '</option>';
+        perfState.aeoTargetId = null;
+        perfState.months = (JSON.parse(monthsJson) || []).filter(function (m) { return m.prepared; });
+        perfState.selected = new Set();
+        perfState.config = {};
+        perfState.lockedMonths = new Set();
+        var pre = preselectJson ? JSON.parse(preselectJson) : [];
+        var valid = pre.filter(function (m) { return perfState.months.some(function (x) { return x.month === m; }); });
+        if (valid.length) {
+          perfState.selected = new Set(valid);
+          valid.forEach(function (m) { perfState.config[m] = { status: null, achieved: {} }; });
+          perfState.lockedMonths = new Set(valid); // required by the already-generated bill
+        }
+        return this.snapshot();
+      },
+      addMonth: function (m) { perfToggleMonth(Number(m), true); return this.snapshot(); },
+      removeMonth: function (m) {
+        if (!perfState.lockedMonths.has(Number(m))) perfToggleMonth(Number(m), false);
+        return this.snapshot();
+      },
+      setStatus: function (m, s) { perfSetStatus(Number(m), s); return this.snapshot(); },
+      setAchieved: function (m, idx, v) {
+        perfUpdateAchieved(Number(m), Number(idx), (v === 'true' ? true : v === 'false' ? false : v));
+        return this.snapshot();
+      },
+      snapshot: function () {
+        var months = Array.from(perfState.selected).sort(function (a, b) { return a - b; });
+        var out = {
+          year: Number(document.getElementById('perf_year').value),
+          noMonths: !perfState.months.length,
+          available: perfState.months.filter(function (m) { return !perfState.selected.has(m.month); }).map(function (m) { return m.month; }),
+          atMax: perfState.selected.size >= PERFMAXMONTHS,
+          maxMonths: PERFMAXMONTHS,
+          locked: Array.from(perfState.lockedMonths),
+          selected: []
+        };
+        months.forEach(function (month) {
+          var cfg = perfState.config[month];
+          var m = { month: month, name: IA_MONTH_NAMES[month - 1], status: cfg.status || '', total: perfComputeMonthTotal(month), rows: [], deduction: null };
+          if (cfg.status) {
+            var isOpen = cfg.status === 'open';
+            var rows = isOpen ? PERFOPENROWS : PERFCLOSEDROWS;
+            rows.forEach(function (r, i) {
+              var stored = cfg.achieved[i];
+              var credited = perfIsCredited(r, stored);
+              var ent = perfRowAmount(r, rows);
+              var cells = perfRowDisplayCells(r, stored, credited);
+              m.rows.push({
+                sr: i + 1, ind: r.ind, tgt: r.tgtLabel, kind: r.kind, targetPct: r.targetPct || 0, fixedAch: r.fixedAch || '',
+                stored: (stored === undefined || stored === '') ? '' : String(stored),
+                checked: r.kind === 'yesno' ? (stored === undefined ? true : !!stored) : false,
+                credited: !!credited, entitlement: isOpen ? (credited ? ent : 0) : 0, rmk: cells.rmkCell
+              });
+            });
+            var ds = perfDeductionStatus(month, cfg);
+            m.deduction = { billDeduction: ds.billDeduction, required: ds.required, current: ds.current, mismatch: ds.mismatch, insufficient: ds.insufficient, unit: PERFCLOSED_DEDUCTION };
+          }
+          out.selected.push(m);
+        });
+        out.grand = months.reduce(function (s, m) { return s + Number(perfComputeMonthTotal(m) || 0); }, 0);
+        out.canDownload = months.length >= PERFMINMONTHS && months.every(function (m) { return !!perfState.config[m].status; }) &&
+          !months.some(function (m) {
+            var c = perfState.config[m]; if (!c || !c.status) return false;
+            var d = perfDeductionStatus(m, c); return d.mismatch || d.insufficient;
+          });
+        return JSON.stringify(out);
+      },
+      // same steps as perfDownloadCertificate(), but the PDF goes back to the app
+      build: async function () {
+        try {
+          if (typeof html2canvas === 'undefined' || !window.jspdf) throw new Error('PDF libraries could not be loaded (check the internet connection).');
+          var months = Array.from(perfState.selected).sort(function (a, b) { return a - b; });
+          if (months.length < PERFMINMONTHS) throw new Error('Select at least ' + PERFMINMONTHS + ' prepared month.');
+          var year = Number(document.getElementById('perf_year').value);
+          var pages = months.map(function (month) {
+            var cfg = perfState.config[month];
+            var total = perfComputeMonthTotal(month);
+            var data = { user: iaState.profile, year: year, month: month, amount: total, cfg: cfg };
+            return cfg.status === 'open' ? perfOpenHtml(data) : perfClosedHtml(data);
+          });
+          var bytes = await perfBuildCertificatePdfBytes(pages);
+          var label = months.map(function (m) { return IA_MONTH_NAMES[m - 1]; }).join('-');
+          var filename = 'Performance_Certificate_' + iaState.profile.personal_no + '_' + label + '_' + year + '.pdf';
+          if (window.NativeBill) window.NativeBill.onResult(filename, billToBase64(bytes));
+        } catch (e) {
+          billFail(e && e.message ? e.message : e);
+        }
       }
     };
     window.billRendererReady = true;

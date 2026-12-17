@@ -55,6 +55,34 @@ object InspectionApi {
         }
     }
 
+    /** The 12 months of a year with "prepared" flag, deduction and due (same logic as getMyInspectionAllowanceMonths), as JSON for the certificate page. */
+    suspend fun perfMonthsJson(userId: String, tehsil: String, wing: String, year: Int, rate: Double, token: String): String {
+        val uid = DashboardApi.enc(userId)
+        val prepared = HashSet<Int>()
+        if (tehsil.isNotEmpty()) {
+            val preps = rows("budget_preparations?select=month&tehsil=eq.${DashboardApi.enc(tehsil)}&wing=eq.${DashboardApi.enc(wing)}&year=eq.$year", token)
+            for (i in 0 until preps.length()) prepared.add(preps.getJSONObject(i).optInt("month"))
+        }
+        val deds = rows("inspection_allowance_deductions?select=month,deduction,due&user_id=eq.$uid&year=eq.$year", token)
+        val dedBy = HashMap<Int, JSONObject>()
+        for (i in 0 until deds.length()) {
+            val o = deds.getJSONObject(i)
+            dedBy[o.optInt("month")] = o
+        }
+        val out = JSONArray()
+        for (m in 1..12) {
+            val d = dedBy[m]
+            val isPrepared = prepared.contains(m) || d != null
+            val o = JSONObject()
+            o.put("month", m)
+            o.put("prepared", isPrepared)
+            o.put("deduction", if (isPrepared) (d?.optDouble("deduction", 0.0) ?: 0.0) else 0.0)
+            o.put("due", if (isPrepared) (d?.optDouble("due", rate) ?: rate) else 0.0)
+            out.put(o)
+        }
+        return out.toString()
+    }
+
     /** Individual mode: saves the user's months and deductions (same database function as the web portal) and returns the saved months. */
     suspend fun submitIndividual(entriesJson: String, token: String): Pair<Double, List<IaRow>> {
         val r = AuthApi.rpc("submit_my_inspection_allowance", "{\"p_entries\":" + entriesJson + "}", token)
@@ -76,7 +104,7 @@ object InspectionApi {
     suspend fun load(userId: String, token: String): IaData {
         val uid = DashboardApi.enc(userId)
         val me = rows(
-            "app_users?select=personal_no,name,designation,cnic,markaz_name,tehsil,wing,district,page_no,ddeo_code,bps_scale,dy_office_detail&id=eq.$uid",
+            "app_users?select=personal_no,name,designation,cnic,cell_no,email,markaz_name,markaz_name_ur,designation_ur,tehsil,wing,district,page_no,ddeo_code,bps_scale,dy_office_detail&id=eq.$uid",
             token,
         )
         val p = if (me.length() > 0) me.getJSONObject(0) else JSONObject()
