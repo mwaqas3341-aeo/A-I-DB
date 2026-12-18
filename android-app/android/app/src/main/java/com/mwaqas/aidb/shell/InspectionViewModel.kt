@@ -297,6 +297,12 @@ class InspectionViewModel(app: Application) : AndroidViewModel(app) {
         return InspectionApi.perfMonthsJson(u.id, d.tehsil, d.wing, year, d.rate, repo.accessToken())
     }
 
+    /** Same as [perfMonthsJson] for another AEO (a Tehsil Representative or admin preparing on their behalf). */
+    suspend fun perfMonthsJsonFor(userId: String, tehsil: String, wing: String, year: Int): String {
+        val d = _ui.value.data ?: throw Exception("Your bill details are not loaded yet.")
+        return InspectionApi.perfMonthsJson(userId, tehsil, wing, year, d.rate, repo.accessToken())
+    }
+
     /** Saves a finished Performance Certificate PDF to Downloads. */
     fun saveCertificate(name: String, bytes: ByteArray) {
         viewModelScope.launch {

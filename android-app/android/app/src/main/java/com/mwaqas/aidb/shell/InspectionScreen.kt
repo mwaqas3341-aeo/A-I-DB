@@ -118,6 +118,8 @@ fun InspectionScreen(user: UserProfile, vm: InspectionViewModel, openWeb: (Strin
         Box(Modifier.weight(1f).fillMaxWidth()) {
             if (tab == "performance" && data != null) {
                 PerformanceTab(data, vm, ctx.findActivity())
+            } else if (tab == "aeobill" && data != null) {
+                AeoBillsTab(user, data, vm, ctx.findActivity())
             } else if (tab == "budgetprep" && data != null) {
                 BudgetPrepTab(user, data.rate, vm, ctx.findActivity(), openWeb)
             } else if (tab != "myBill") {

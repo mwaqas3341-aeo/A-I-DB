@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.mwaqas.aidb.shell.data.AeoTarget
 import com.mwaqas.aidb.shell.data.IaData
 import com.mwaqas.aidb.shell.data.PerfEngine
 import kotlinx.coroutines.launch
@@ -115,6 +116,9 @@ data class PerfSnap(
     }
 }
 
+/** Bulk "Download All Performances" step info shown above the certificate form (same wording as the web banner). */
+class PerfQueueInfo(val step: Int, val total: Int, val label: String, val onSkip: () -> Unit, val onCancel: () -> Unit, val onSaved: () -> Unit)
+
 private fun pkr(n: Long): String = "PKR " + String.format(Locale.US, "%,d", n)
 
 /**
@@ -122,11 +126,11 @@ private fun pkr(n: Long): String = "PKR " + String.format(Locale.US, "%,d", n)
  * and amount (deduction minimum, entitlements, totals) and the PDF itself come from the portal's own code (js/performance.js).
  */
 @Composable
-fun PerformanceTab(d: IaData, vm: InspectionViewModel, activity: Activity?) {
+fun PerformanceTab(d: IaData, vm: InspectionViewModel, activity: Activity?, target: AeoTarget? = null, fixedPre: PerfPreselect? = null, queue: PerfQueueInfo? = null) {
     val scope = rememberCoroutineScope()
     val pre by vm.perfPreselect.collectAsStateWithLifecycle()
     val yNow = remember { Calendar.getInstance().get(Calendar.YEAR) }
-    var year by rememberSaveable { mutableStateOf(vm.perfPreselect.value?.year ?: yNow) }
+    var year by rememberSaveable { mutableStateOf(fixedPre?.year ?: (if (target == null) vm.perfPreselect.value?.year else null) ?: yNow) }
     var snap by remember { mutableStateOf<PerfSnap?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -143,7 +147,7 @@ fun PerformanceTab(d: IaData, vm: InspectionViewModel, activity: Activity?) {
 
     LaunchedEffect(pre) {
         val p = pre
-        if (p != null) year = p.year
+        if (p != null && target == null && fixedPre == null) year = p.year
     }
 
     LaunchedEffect(year, engine) {
@@ -156,16 +160,16 @@ fun PerformanceTab(d: IaData, vm: InspectionViewModel, activity: Activity?) {
         loading = true
         error = null
         try {
-            val preNow = vm.perfPreselect.value
+            val preNow = fixedPre ?: (if (target == null) vm.perfPreselect.value else null)
             val preMonths: List<Int> = if (preNow != null && preNow.year == year) preNow.months else emptyList()
-            val monthsJson = vm.perfMonthsJson(year)
-            val js = "perfNative.init(" + JSONObject.quote(d.profileJson) + "," + d.rate + "," + year + "," +
+            val monthsJson = if (target != null) vm.perfMonthsJsonFor(target.id, target.tehsil, target.wing, year) else vm.perfMonthsJson(year)
+            val js = "perfNative.init(" + JSONObject.quote(target?.profileJson ?: d.profileJson) + "," + d.rate + "," + year + "," +
                 JSONObject.quote(monthsJson) + "," + JSONObject.quote(JSONArray(preMonths).toString()) + ")"
             mutex.withLock { snap = PerfSnap.parse(e.call(js)) }
             if (preNow != null && preNow.year == year && preMonths.isNotEmpty()) {
                 note = if (preNow.otherLabel.isEmpty()) "Months from your bill are pre-selected below — fill in the KPIs and save."
                 else "Months pre-selected for " + year + ". Your bill also included " + preNow.otherLabel + " — switch the Year above to prepare that certificate separately."
-                vm.consumePreselect()
+                if (fixedPre == null) vm.consumePreselect()
             }
         } catch (ex: Exception) {
             if (ex is kotlinx.coroutines.CancellationException) throw ex
@@ -196,6 +200,7 @@ fun PerformanceTab(d: IaData, vm: InspectionViewModel, activity: Activity?) {
             try {
                 val res = e.build()
                 vm.saveCertificate(res.filename, res.bytes)
+                if (queue != null) queue.onSaved()
             } catch (ex: Exception) {
                 if (ex is kotlinx.coroutines.CancellationException) throw ex
                 vm.toast(null, "Error generating certificate: " + (ex.message ?: "try again"))
@@ -215,6 +220,30 @@ fun PerformanceTab(d: IaData, vm: InspectionViewModel, activity: Activity?) {
                     "AEO Monthly Performance Certificate — pick 1 to 4 prepared months. For each month choose the school status (Open/Closed) and fill in your indicator achievement — the rupee entitlement for each row, and the total, is calculated automatically from what you enter; you never type an amount directly.",
                     fontSize = 12.sp, color = Color(0xFF0F766E),
                 )
+            }
+        }
+        if (target != null) {
+            item {
+                Box(Modifier.fillMaxWidth().background(Color(0xFFFEF3C7), RoundedCornerShape(10.dp)).padding(12.dp)) {
+                    Text(
+                        "⚠ Preparing performance for: " + target.name.ifEmpty { "AEO" } + " (P.No " + target.personalNo.ifEmpty { "—" } + ") — NOT your own certificate.",
+                        fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF92400E),
+                    )
+                }
+            }
+        }
+        if (queue != null) {
+            item {
+                Column(Modifier.fillMaxWidth().background(Color(0xFFEFF6FF), RoundedCornerShape(10.dp)).padding(12.dp)) {
+                    Text(
+                        "Bulk run: step " + queue.step + " of " + queue.total + " — " + queue.label + ". Fill in the KPIs above, then click Download to save this certificate and move to the next one.",
+                        fontSize = 12.sp, color = Color(0xFF1E40AF),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
+                        OutlinedButton(onClick = { queue.onSkip() }) { Text("Skip") }
+                        OutlinedButton(onClick = { queue.onCancel() }) { Text("Cancel bulk run") }
+                    }
+                }
             }
         }
         if (note != null) {
@@ -344,7 +373,7 @@ fun PerformanceTab(d: IaData, vm: InspectionViewModel, activity: Activity?) {
                     }
                     Spacer(Modifier.height(8.dp))
                     Button(onClick = { download() }, enabled = s.canDownload && !building, modifier = Modifier.fillMaxWidth()) {
-                        Text(if (building) "Generating…" else "Download Certificate (PDF)")
+                        Text(if (building) "Generating…" else if (queue != null) "Download & Next" else "Download Certificate (PDF)")
                     }
                 }
             }
