@@ -53,6 +53,19 @@
     return { headers: cols, rows: rows.map(r => idx.map(i => r[i])) };
   }
 
+  // Keep only the named columns (case-insensitive), in the order given; a column a list doesn't have stays blank.
+  function projectColumns(merged, cols) {
+    const lower = merged.headers.map(h => String(h).trim().toLowerCase());
+    const idx = cols.map(c => lower.indexOf(String(c).trim().toLowerCase()));
+    return { headers: cols, rows: merged.rows.map(r => idx.map(i => (i >= 0 && r[i] != null ? r[i] : ''))) };
+  }
+
+  // Which document types (for the PDF box) belong to which school lists.
+  const PDF_GROUPS = [
+    { kind: 'private', cats: ['PRIVATE_SCHOOL', 'PRIVATE_ACADEMY'], title: 'Private schools & academies' },
+    { kind: 'public',  cats: ['SED', 'OUTSOURCED'],                  title: 'Public schools (SED / Outsourced)' },
+  ];
+
   function sheetName(label, used) {
     let n = label.replace(/[\\/?*\[\]:]/g, ' ').slice(0, 31) || 'Sheet';
     let k = 1; while (used.has(n.toLowerCase())) n = n.slice(0, 28) + '_' + (++k);
@@ -100,12 +113,12 @@
             <div id="seList" style="display:flex;flex-direction:column;gap:8px"></div>
             <div style="margin-top:10px"><a href="#" id="seAll" style="font-size:.78rem">Select all</a> · <a href="#" id="seNone" style="font-size:.78rem">Clear</a></div>
             <div id="seBundleBox" style="display:none;margin-top:16px;padding:12px;border:1px dashed var(--b0);border-radius:8px">
-              <div style="font-weight:700;margin-bottom:4px"><i class="bi bi-file-earmark-pdf"></i> <span id="seBundleTitle">Pictures / documents as one PDF</span></div>
-              <div style="font-size:.76rem;color:var(--t2);margin-bottom:8px">Each ticked type is downloaded as its <b>own separate PDF</b>, combining every school in your jurisdiction (school name and ID printed above every picture).</div>
+              <div style="font-weight:700;margin-bottom:4px"><i class="bi bi-file-earmark-pdf"></i> Download documents as PDF</div>
+              <div style="font-size:.76rem;color:var(--t2);margin-bottom:8px">Works on the school list(s) ticked above — no filter needed. Each ticked document type is downloaded as its <b>own separate PDF</b> (school name and ID printed above every picture).</div>
               <div id="seBundleTypes" style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px"></div>
               <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:.82rem;margin-bottom:10px">
-                <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="radio" name="seBundleScope" value="filtered"> Current filtered view</label>
-                <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="radio" name="seBundleScope" value="all" checked> All schools in my jurisdiction</label>
+                <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="radio" name="seBundleScope" value="all" checked> All schools in the ticked list(s)</label>
+                <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="radio" name="seBundleScope" value="filtered"> Only the current filtered view</label>
               </div>
               <button class="btn-save" id="seBundleGo" type="button"><i class="bi bi-file-earmark-pdf"></i> Download PDF</button>
             </div>
@@ -113,7 +126,7 @@
           <div class="modal-ftr" style="gap:8px;flex-wrap:wrap">
             <button class="btn-cancel" data-bs-dismiss="modal">Cancel</button>
             <button class="btn-cancel" id="seFiltered" style="display:none">Current filtered view</button>
-            <button class="btn-save" id="seGo"><i class="bi bi-download"></i> Download</button>
+            <button class="btn-save" id="seGo"><i class="bi bi-file-earmark-excel"></i> Download Excel</button>
           </div>
         </div>
       </div>`;
@@ -174,35 +187,46 @@
       };
     } else fBtn.style.display = 'none';
 
-    // ── Combined-PDF downloads (certificates / Fard Malikiat) — only when the caller passes opts.bundle ──
+    // ── PDF downloads (certificates / Fard Malikiat) — always offered next to the Excel export, driven by the
+    //    school list(s) ticked above; the on-screen filter is optional ("Only the current filtered view"). ──
     const bBox = el.querySelector('#seBundleBox');
-    if (opts.bundle && root.CertBundle) {
-      const kind = opts.bundle.kind, types = root.CertBundle.TYPES[kind] || [];
-      el.querySelector('#seBundleTitle').textContent = kind === 'private'
-        ? 'Certificates as one PDF (E-License · Health & Hygiene · Building Fitness)'
-        : 'Fard Malikiat records & attached pictures as one PDF';
-      el.querySelector('#seBundleTypes').innerHTML = types.map(t =>
-        `<label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0"><input type="checkbox" value="${esc(t.key)}" checked style="width:16px;height:16px"> ${esc(t.label)}</label>`).join('');
-      const hasFiltered = !!(opts.bundle.filtered && opts.bundle.filtered.rows && opts.bundle.filtered.rows.length);
+    if (root.CertBundle) {
+      const viewKind = (opts.bundle && opts.bundle.kind) || ([...pre].some(k => /^PRIVATE_/.test(k)) ? 'private' : 'public');
+      const filteredOf = kind => (opts.bundle && opts.bundle.kind === kind && opts.bundle.filtered && opts.bundle.filtered.rows && opts.bundle.filtered.rows.length) ? opts.bundle.filtered : null;
+      el.querySelector('#seBundleTypes').innerHTML = PDF_GROUPS.map(g => {
+        const types = root.CertBundle.TYPES[g.kind] || [];
+        return `<div style="font-size:.74rem;font-weight:700;color:var(--t2);margin-top:2px">${esc(g.title)}</div>` + types.map(t =>
+          `<label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0"><input type="checkbox" data-kind="${g.kind}" value="${esc(t.key)}" ${g.kind === viewKind ? 'checked' : ''} style="width:16px;height:16px"> ${esc(t.label)}</label>`).join('');
+      }).join('');
       const radios = [...el.querySelectorAll('input[name="seBundleScope"]')];
-      radios.forEach(r => { r.checked = (r.value === 'all'); });   // default: everything in the user's jurisdiction
-      radios.find(r => r.value === 'filtered').disabled = !hasFiltered;
+      radios.forEach(r => { r.checked = (r.value === 'all'); });   // default: every school in the ticked lists
+      radios.find(r => r.value === 'filtered').disabled = !filteredOf(viewKind);
       const bGo = el.querySelector('#seBundleGo');
       const bLabel = '<i class="bi bi-file-earmark-pdf"></i> Download PDF';
       bGo.disabled = false; bGo.innerHTML = bLabel;
       bGo.onclick = async () => {
-        const certKeys = [...el.querySelectorAll('#seBundleTypes input:checked')].map(i => i.value);
-        if (!certKeys.length) { toast('Tick at least one document type.', false); return; }
+        const picked = [...el.querySelectorAll('#seBundleTypes input:checked')].map(i => ({ kind: i.dataset.kind, key: i.value }));
+        if (!picked.length) { toast('Tick at least one document type.', false); return; }
+        const listKeys = [...el.querySelectorAll('#seList input:checked')].map(i => i.value);
         const scope = (radios.find(r => r.checked) || {}).value || 'all';
         const mineBox = el.querySelector('#seMine');
+        const byKind = {};
+        picked.forEach(p => { (byKind[p.kind] = byKind[p.kind] || []).push(p.key); });
         bGo.disabled = true; bGo.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Preparing…';
         try {
-          await root.CertBundle.run({
-            kind, certKeys, scope, filtered: opts.bundle.filtered,
-            user: (typeof currentUser !== 'undefined') ? currentUser : null,
-            myJurisdictionOnly: !!(mineBox && mineBox.checked && !mineBox.disabled),
-            onProgress: m => { bGo.innerHTML = '<span class="spinner-border spinner-border-sm"></span> ' + esc(m); },
-          });
+          for (const g of PDF_GROUPS) {
+            if (!byKind[g.kind]) continue;
+            const cats = g.cats.filter(c => listKeys.includes(c));
+            const filtered = filteredOf(g.kind);
+            if (scope === 'all' && !cats.length) { toast('Tick ' + g.title + ' in the school list above to download these documents.', false); continue; }
+            if (scope === 'filtered' && !filtered) { toast('No filtered ' + g.title + ' list is on screen — choose "All schools in the ticked list(s)".', false); continue; }
+            await root.CertBundle.run({
+              kind: g.kind, certKeys: byKind[g.kind], scope, filtered, categories: cats,
+              user: (typeof currentUser !== 'undefined') ? currentUser : null,
+              myJurisdictionOnly: !!(mineBox && mineBox.checked && !mineBox.disabled),
+              onProgress: m => { bGo.innerHTML = '<span class="spinner-border spinner-border-sm"></span> ' + esc(m); },
+            });
+          }
         } catch (e) { toast('PDF download failed: ' + (e && e.message || e), false); }
         bGo.disabled = false; bGo.innerHTML = bLabel;
       };
@@ -210,22 +234,41 @@
     } else { bBox.style.display = 'none'; }
 
     const go = el.querySelector('#seGo');
-    go.disabled = false;
-    go.onclick = () => {
+    const goLabel = '<i class="bi bi-file-earmark-excel"></i> Download Excel';
+    const spin = t => '<span class="spinner-border spinner-border-sm"></span> ' + t;
+    go.disabled = false; go.innerHTML = goLabel;
+    go.onclick = async () => {
       const mine = el.querySelector('#seMine');
       const keys = [...el.querySelectorAll('#seList input:checked')].map(i => i.value);
       if (!keys.length) { toast('Select at least one school list.', false); return; }
-      go.disabled = true; go.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Preparing…';
+      const storageKey = 'school-export:' + keys.slice().sort().join('+');
+      const reset = () => { go.disabled = false; go.innerHTML = goLabel; };
+      go.disabled = true; go.innerHTML = spin('Opening…');
+
+      // 1) Column selection opens straight away (the column names are known without loading any school).
+      let wanted = null;            // column names the user ticked
+      try {
+        const colRes = await new Promise(resolve => google.script.run
+          .withSuccessHandler(resolve).withFailureHandler(() => resolve(null)).getSchoolExportColumns([keys]));
+        if (colRes && colRes.success && root.ColumnPicker) {
+          const cm = mergeSheets((colRes.sheets || []).map(s => ({ headers: s.headers, rows: [] })));
+          wanted = await root.ColumnPicker.choose({ title: 'Select columns to download', columns: cm.headers, storageKey });
+          if (!wanted) { reset(); return; }               // user cancelled the column picker
+        }
+      } catch (e) { wanted = null; }                       // fall back: ask after the data has loaded
+
+      // 2) Load the schools, then write the workbook with only the chosen columns.
+      go.innerHTML = spin('Preparing…');
       google.script.run
         .withSuccessHandler(async res => {
-          go.disabled = false; go.innerHTML = '<i class="bi bi-download"></i> Download';
-          if (!res || !res.success) { toast('Export failed: ' + (res && res.message || 'unknown error'), false); return; }
+          if (!res || !res.success) { reset(); toast('Export failed: ' + (res && res.message || 'unknown error'), false); return; }
           const sheets = (res.sheets || []).filter(s => s.rows.length);
           const empty = (res.sheets || []).filter(s => !s.rows.length).map(s => s.label);
-          if (!sheets.length) { toast('No schools found in the selected list(s).', false); return; }
+          if (!sheets.length) { reset(); toast('No schools found in the selected list(s).', false); return; }
           const day = new Date().toISOString().slice(0, 10);
           const merged = mergeSheets(sheets);          // ONE sheet — the Category column tells the lists apart
-          const sel = await pickColumns(merged.headers, merged.rows, 'school-export:' + keys.slice().sort().join('+'));
+          const sel = wanted ? projectColumns(merged, wanted) : await pickColumns(merged.headers, merged.rows, storageKey);
+          reset();
           if (!sel) return;                                 // user cancelled the column picker
           writeWorkbook([{ label: 'School List', headers: sel.headers, rows: sel.rows }],
                         (sheets.length === 1 ? sheets[0].label : 'School_List') + '_' + day);
@@ -233,7 +276,7 @@
           if (empty.length) toast('No schools in: ' + empty.join(', '), false);
           bootstrap.Modal.getInstance(el).hide();
         })
-        .withFailureHandler(err => { go.disabled = false; go.innerHTML = '<i class="bi bi-download"></i> Download'; toast('Export error: ' + err.message, false); })
+        .withFailureHandler(err => { reset(); toast('Export error: ' + (err && err.message || err), false); })
         .getSchoolExportData([typeof currentUser !== 'undefined' ? currentUser : null, keys, { myJurisdictionOnly: !!(mine && mine.checked && !mine.disabled) }]);
     };
     bootstrap.Modal.getOrCreateInstance(el).show();

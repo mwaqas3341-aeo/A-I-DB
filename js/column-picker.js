@@ -51,7 +51,9 @@
             <button type="button" class="btn-save" data-ok><i class="bi bi-download"></i> ${esc(opts.confirmLabel || 'Download')}</button>
           </div>
         </div>`;
-      document.body.appendChild(wrap);
+      // Open INSIDE a Bootstrap modal when one is showing: otherwise its focus trap pulls focus back out of
+      // this window (search box unusable) and Escape would close the modal underneath as well.
+      (document.querySelector('.modal.show') || document.body).appendChild(wrap);
 
       const list = wrap.querySelector('[data-list]');
       list.innerHTML = columns.map((c, i) =>
@@ -70,9 +72,10 @@
       wrap.querySelector('[data-all]').onclick  = e => { e.preventDefault(); visible().forEach(b => { b.checked = true; });  upd(); };
       wrap.querySelector('[data-none]').onclick = e => { e.preventDefault(); visible().forEach(b => { b.checked = false; }); upd(); };
 
-      const close = val => { document.removeEventListener('keydown', onKey); wrap.remove(); resolve(val); };
-      const onKey = e => { if (e.key === 'Escape') close(null); };
-      document.addEventListener('keydown', onKey);
+      const close = val => { document.removeEventListener('keydown', onKey, true); wrap.remove(); resolve(val); };
+      // capture phase + stopPropagation: Escape closes only this window, not the dialog behind it
+      const onKey = e => { if (e.key === 'Escape') { e.stopPropagation(); e.preventDefault(); close(null); } };
+      document.addEventListener('keydown', onKey, true);
       wrap.querySelector('[data-x]').onclick = () => close(null);
       wrap.querySelector('[data-cancel]').onclick = () => close(null);
       wrap.addEventListener('mousedown', e => { if (e.target === wrap) close(null); });

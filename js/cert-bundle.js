@@ -58,12 +58,12 @@
     return { list: out };
   }
 
-  function fetchAllSheets(kind, user, myJurisdictionOnly) {
+  function fetchAllSheets(kind, user, myJurisdictionOnly, categories) {
     return new Promise((resolve, reject) => {
       google.script.run
         .withSuccessHandler(res => (res && res.success) ? resolve(res.sheets || []) : reject(new Error((res && res.message) || 'Could not load the school list.')))
         .withFailureHandler(err => reject(new Error(err && err.message || 'Could not load the school list.')))
-        .getSchoolExportData([user, ALL_CATS[kind], { myJurisdictionOnly: !!myJurisdictionOnly }]);
+        .getSchoolExportData([user, (categories && categories.length) ? categories : ALL_CATS[kind], { myJurisdictionOnly: !!myJurisdictionOnly }]);
     });
   }
 
@@ -153,7 +153,8 @@
 
   /**
    * run({ kind:'private'|'public', certKeys:['e_license',…], scope:'filtered'|'all',
-   *       filtered:{ headers, rows }, user, myJurisdictionOnly, onProgress })
+   *       filtered:{ headers, rows }, categories:['PRIVATE_SCHOOL',…] (scope 'all': which school lists), user,
+   *       myJurisdictionOnly, onProgress })
    * One combined PDF is downloaded per ticked certificate type.
    */
   async function run(o) {
@@ -164,7 +165,7 @@
     let sheets = null;
     if (o.scope === 'all') {
       o.onProgress && o.onProgress('Loading school list…');
-      sheets = await fetchAllSheets(o.kind, o.user, o.myJurisdictionOnly);
+      sheets = await fetchAllSheets(o.kind, o.user, o.myJurisdictionOnly, o.categories);
     }
     for (const t of types) {
       let list = [];

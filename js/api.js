@@ -1415,6 +1415,21 @@ async function apiCall(action, payload) {
       } catch (e) { return { success: false, message: e && e.message ? e.message : 'Export failed.' }; }
     }
 
+    // Column names of the chosen school lists WITHOUT loading any schools — lets the export dialog open the
+    // "select columns" window the moment Download is pressed (same headers _buildSchoolSheet produces).
+    case 'getSchoolExportColumns': {
+      try {
+        const cats = (Array.isArray(payload) ? payload[0] : payload?.categories) || [];
+        const valid = SCHOOL_CATEGORIES.filter(c => cats.includes(c.key));
+        if (!valid.length) return { success: false, message: 'Select at least one school list.' };
+        const sheets = valid.map(c => {
+          const colMap = (c.key === 'PRIVATE_SCHOOL' || c.key === 'PRIVATE_ACADEMY') ? getPrivColMap() : getPubColMap();
+          return { key: c.key, label: c.label, headers: _withCategoryColumn(Object.values(colMap), [], [], () => '').headers };
+        });
+        return { success: true, sheets };
+      } catch (e) { return { success: false, message: e && e.message ? e.message : 'Could not read the column list.' }; }
+    }
+
     case 'getKpiCards': {
       // payload (optional) is the module key the caller wants cards for,
       // e.g. 'tools', 'hr', 'public_schools', 'private_schools'.
