@@ -54,7 +54,7 @@ Legend: ✅ native and confirmed · 🟡 native, waiting for phone test · 🔧 
 | Inspection Allowance — Performance Certificate | Months, Open/Closed, KPI table, totals, certificate PDF, preselect after bill | 🟡 |
 | Inspection Allowance — Prepare Budget (TR/admin) | Tehsil/Wing/Year, Letter Recipient, Google Connection, months (up to 4), roster with deductions + fairness warning, PDF Output (cumulative/separate), Preview Budget, Confirm & Prepare Budget (saves, letter PDF, email) | 🟡 |
 | Inspection Allowance — AEO Bills & Performance (TR/admin) | Tehsil / Wing, Search AEO, Download All Bills, Download All Performances, per-AEO Download Bill (cumulative / individually) and Download Performance, bulk pickers, bulk performance step-through (Skip / Cancel bulk run / Download & Next) | 🟡 |
-| Fund Records (NSB / FTF) | | ⬜ next |
+| Fund Records (NSB / FTF) | Hub (NSB, FTF, Annual Archives); My NSB/FTF Excel (This Year, Full Workbook); Financial Year + school search + cards; account details; Start Ledger; summary; NSB quarterly income + monthly expenses; FTF monthly ledger; edits (opening balance, monthly income/expense, receipts); Recent Transactions (admin delete); admin template downloads; Annual Archives download | 🟡 · ⬜ admin Excel import upload, Drive connect (open on web) |
 | Staff Statement (HR) | | ⬜ |
 | Dispatch Register | | ⬜ (tables location to confirm) |
 | Admin Panel | | ⬜ |
@@ -88,6 +88,7 @@ Native: read-only ☐   writes ☐   downloads ☐   uploads ☐   tested on pho
 ```
 
 ## 6. Change log (newest first)
+- 18 Dec 2026 — Fund Records native (read, edits, workbook and archive downloads, templates). Adds OkHttp (PATCH requests) and binary downloads.
 - 17 Dec 2026 — Inspection Allowance AEO Bills & Performance tab (all web actions; bill and certificate PDFs through the hidden web page with the target AEO's profile).
 - 17 Dec 2026 — Inspection Allowance Prepare Budget tab (letter PDF from the web's budget-preparation.js via bill-render.html `bpNative`; emailing through the `send-budget-pdf` edge function with the user's token).
 - 17 Dec 2026 — Inspection Allowance Performance Certificate tab; bill-render.html extended (`perfNative`).

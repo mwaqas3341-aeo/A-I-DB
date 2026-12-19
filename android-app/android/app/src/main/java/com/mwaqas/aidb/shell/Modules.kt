@@ -38,7 +38,7 @@ object ModuleCatalog {
         ModuleItem("hr", "Staff Statement", "Teaching and non-teaching staff records", "hr", Icons.Filled.Person),
         ModuleItem("inspection", "Inspection Allowance", "Bills, performance certificates and budgets", "inspection-allowance", Icons.Filled.CheckCircle, ModuleStatus.READ_ONLY),
         ModuleItem("visit-planner", "Visit Planner", "Monthly school visit plans and actual visits", "visit-planner", Icons.Filled.DateRange, ModuleStatus.READ_ONLY),
-        ModuleItem("fund", "FUND Records", "NSB and FTF financial records", "fund", Icons.Filled.ShoppingCart),
+        ModuleItem("fund", "FUND Records", "NSB and FTF financial records", "fund", Icons.Filled.ShoppingCart, ModuleStatus.READ_ONLY),
         ModuleItem("tools", "Portal Tools", "Utilities and data helpers", "tools", Icons.Filled.Build),
         ModuleItem("profile", "My Profile", "Account details and password", "profile", Icons.Filled.AccountCircle),
         ModuleItem("admin", "Admin Panel", "Users, cards, links and settings", "admin", Icons.Filled.Settings, adminOnly = true),

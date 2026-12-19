@@ -266,6 +266,7 @@ fun ShellApp(
                         if (m?.id == "school-data") SchoolsScreen(user, schools, openWeb)
                         else if (m?.id == "visit-planner") VisitPlannerScreen(user, visits, openWeb)
                         else if (m?.id == "inspection") InspectionScreen(user, inspection, openWeb)
+                        else if (m?.id == "fund") FundScreen(user, inspection, openWeb)
                         else ModuleScreen(m, openWeb)
                     }
                 }

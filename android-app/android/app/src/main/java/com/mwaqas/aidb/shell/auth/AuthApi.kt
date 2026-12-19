@@ -75,6 +75,22 @@ object AuthApi {
     suspend fun get(path: String, accessToken: String, extra: Map<String, String> = emptyMap()): HttpResult =
         withContext(Dispatchers.IO) { Http.request("GET", Backend.URL + "/rest/v1/" + path, headers(accessToken, extra)) }
 
+    /** POST a PostgREST row/rows (insert) as the signed-in user. */
+    suspend fun post(path: String, jsonBody: String, accessToken: String): HttpResult =
+        withContext(Dispatchers.IO) { Http.request("POST", Backend.URL + "/rest/v1/" + path, headers(accessToken, mapOf("Prefer" to "return=minimal")), jsonBody) }
+
+    /** PATCH PostgREST rows (update) as the signed-in user. */
+    suspend fun patch(path: String, jsonBody: String, accessToken: String): HttpResult =
+        withContext(Dispatchers.IO) { HttpExtra.patch(Backend.URL + "/rest/v1/" + path, headers(accessToken, mapOf("Prefer" to "return=minimal")), jsonBody) }
+
+    /** DELETE PostgREST rows as the signed-in user. */
+    suspend fun delete(path: String, accessToken: String): HttpResult =
+        withContext(Dispatchers.IO) { Http.request("DELETE", Backend.URL + "/rest/v1/" + path, headers(accessToken)) }
+
+    /** GET a file from an edge function (e.g. an Excel workbook): bytes plus response headers. */
+    suspend fun getFunctionBytes(pathAndQuery: String, accessToken: String): HttpBytes =
+        withContext(Dispatchers.IO) { HttpExtra.getBytes(Backend.URL + "/functions/v1/" + pathAndQuery, mapOf("Authorization" to "Bearer " + accessToken, "apikey" to Backend.ANON_KEY)) }
+
     /** Calls an edge function (POST /functions/v1/name) as the signed-in user. */
     suspend fun postFunction(name: String, jsonBody: String, accessToken: String): HttpResult =
         withContext(Dispatchers.IO) { Http.request("POST", Backend.URL + "/functions/v1/" + name, headers(accessToken), jsonBody) }
