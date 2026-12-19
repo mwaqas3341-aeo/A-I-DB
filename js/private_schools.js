@@ -1289,6 +1289,17 @@ function exportPrivateView() {
   }
 }
 
+// PDF documents (E-License, Health & Hygiene, Building Fitness) — own toolbar button next to Export
+function exportPrivatePdf() {
+  if (!window.SchoolExport) { alert('PDF download is not available (export script missing).'); return; }
+  const target0 = privFilteredCache.length ? privFilteredCache : privData;
+  SchoolExport.open({
+    mode: 'pdf',
+    preselect: ['PRIVATE_SCHOOL', 'PRIVATE_ACADEMY'],
+    bundle: { kind: 'private', filtered: (target0.length > 0 && privHeaders.length > 0) ? { headers: privHeaders, rows: target0 } : null }
+  });
+}
+
 function exportPrivateDirect(sheetName) {
   _showExportToast('Fetching ' + sheetName + ' data…');
   const activeUser = (typeof currentUser !== 'undefined') ? currentUser : null;

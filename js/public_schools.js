@@ -831,6 +831,17 @@ function exportPubView() {
   exportPubDirect(currentPubSheet || 'Public');
 }
 
+// PDF documents (Fard Malikiat) — own toolbar button next to Export
+function exportPubPdf() {
+  const key = PUB_SHEET_CATEGORY[currentPubSheet || 'Public'] || 'SED';
+  if (!window.SchoolExport) { alert('PDF download is not available (export script missing).'); return; }
+  SchoolExport.open({
+    mode: 'pdf',
+    preselect: [key === 'PEF' || key === 'PIEMA' ? 'SED' : key],
+    bundle: { kind: 'public', filtered: (pubFilteredCache.length > 0 && pubHeaders.length > 0) ? { headers: pubHeaders, rows: pubFilteredCache } : null }
+  });
+}
+
 function exportPubDirect(sheetName) {
   _showExportToast('Fetching ' + sheetName + ' data…');
   google.script.run

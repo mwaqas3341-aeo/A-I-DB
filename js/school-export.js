@@ -96,11 +96,11 @@
         <div class="modal-content">
           <div class="modal-hdr">
             <div class="modal-hdr-icon"><i class="bi bi-file-earmark-excel"></i></div>
-            <div style="flex:1"><div class="modal-hdr-title">Download School Lists</div></div>
+            <div style="flex:1"><div class="modal-hdr-title" id="seTitle">Download School Lists</div></div>
             <button class="btn-mclose" data-bs-dismiss="modal"><i class="bi bi-x-lg"></i></button>
           </div>
           <div class="modal-bdy">
-            <div style="font-size:.82rem;color:var(--t2);margin-bottom:10px">
+            <div id="seIntro" style="font-size:.82rem;color:var(--t2);margin-bottom:10px">
               Tick the list(s) you want. All ticked lists are combined into <b>one sheet</b>, with a <b>Category</b> column after School Name.
               Users only receive schools inside their own jurisdiction; admins can choose.
             </div>
@@ -279,6 +279,15 @@
         .withFailureHandler(err => { reset(); toast('Export error: ' + (err && err.message || err), false); })
         .getSchoolExportData([typeof currentUser !== 'undefined' ? currentUser : null, keys, { myJurisdictionOnly: !!(mine && mine.checked && !mine.disabled) }]);
     };
+    // Two entry points: the page's "Export" button (Excel only) and its "PDFs" button (documents only).
+    const pdfMode = opts.mode === 'pdf';
+    const intro = el.querySelector('#seIntro');
+    if (!el._introHtml) el._introHtml = intro.innerHTML;
+    el.querySelector('#seTitle').textContent = pdfMode ? 'Download PDFs' : 'Download School Lists';
+    intro.innerHTML = pdfMode ? 'Tick the school list(s) whose documents you want, then choose the document type(s) below.' : el._introHtml;
+    go.style.display = pdfMode ? 'none' : '';
+    if (pdfMode) fBtn.style.display = 'none';
+    if (el.querySelector('#seBundleBox')) el.querySelector('#seBundleBox').style.display = (pdfMode && root.CertBundle) ? '' : 'none';
     bootstrap.Modal.getOrCreateInstance(el).show();
   }
 
