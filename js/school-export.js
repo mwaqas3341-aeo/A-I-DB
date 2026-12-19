@@ -111,10 +111,10 @@
               </label>
             </div>
             <div id="seList" style="display:flex;flex-direction:column;gap:8px"></div>
-            <div style="margin-top:10px"><a href="#" id="seAll" style="font-size:.78rem">Select all</a> · <a href="#" id="seNone" style="font-size:.78rem">Clear</a></div>
+            <div id="seListTools" style="margin-top:10px"><a href="#" id="seAll" style="font-size:.78rem">Select all</a> · <a href="#" id="seNone" style="font-size:.78rem">Clear</a></div>
             <div id="seBundleBox" style="display:none;margin-top:16px;padding:12px;border:1px dashed var(--b0);border-radius:8px">
-              <div style="font-weight:700;margin-bottom:4px"><i class="bi bi-file-earmark-pdf"></i> Download documents as PDF</div>
-              <div style="font-size:.76rem;color:var(--t2);margin-bottom:8px">Works on the school list(s) ticked above — no filter needed. Each ticked document type is downloaded as its <b>own separate PDF</b> (school name and ID printed above every picture).</div>
+              <div id="seBundleHead"><div style="font-weight:700;margin-bottom:4px"><i class="bi bi-file-earmark-pdf"></i> Download documents as PDF</div>
+              <div style="font-size:.76rem;color:var(--t2);margin-bottom:8px">Works on the school list(s) ticked above — no filter needed. Each ticked document type is downloaded as its <b>own separate PDF</b> (school name and ID printed above every picture).</div></div>
               <div id="seBundleTypes" style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px"></div>
               <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:.82rem;margin-bottom:10px">
                 <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="radio" name="seBundleScope" value="all" checked> All schools in the ticked list(s)</label>
@@ -193,10 +193,13 @@
     if (root.CertBundle) {
       const viewKind = (opts.bundle && opts.bundle.kind) || ([...pre].some(k => /^PRIVATE_/.test(k)) ? 'private' : 'public');
       const filteredOf = kind => (opts.bundle && opts.bundle.kind === kind && opts.bundle.filtered && opts.bundle.filtered.rows && opts.bundle.filtered.rows.length) ? opts.bundle.filtered : null;
-      el.querySelector('#seBundleTypes').innerHTML = PDF_GROUPS.map(g => {
+      const onlyPdf = opts.mode === 'pdf';
+      el.querySelector('#seBundleTypes').innerHTML = PDF_GROUPS.filter(g => !onlyPdf || g.kind === viewKind).map(g => {
         const types = root.CertBundle.TYPES[g.kind] || [];
-        return `<div style="font-size:.74rem;font-weight:700;color:var(--t2);margin-top:2px">${esc(g.title)}</div>` + types.map(t =>
-          `<label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0"><input type="checkbox" data-kind="${g.kind}" value="${esc(t.key)}" ${g.kind === viewKind ? 'checked' : ''} style="width:16px;height:16px"> ${esc(t.label)}</label>`).join('');
+        return (onlyPdf ? '' : `<div style="font-size:.74rem;font-weight:700;color:var(--t2);margin-top:2px">${esc(g.title)}</div>`) + types.map(t =>
+          onlyPdf
+            ? `<label style="display:flex;align-items:center;gap:10px;padding:10px 12px;border:1px solid var(--b0);border-radius:8px;cursor:pointer;margin:0"><input type="checkbox" data-kind="${g.kind}" value="${esc(t.key)}" checked style="width:18px;height:18px"><i class="bi bi-file-earmark-pdf" style="color:#dc2626"></i><span style="flex:1;font-weight:600">${esc(t.label)}</span></label>`
+            : `<label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0"><input type="checkbox" data-kind="${g.kind}" value="${esc(t.key)}" ${g.kind === viewKind ? 'checked' : ''} style="width:16px;height:16px"> ${esc(t.label)}</label>`).join('');
       }).join('');
       const radios = [...el.querySelectorAll('input[name="seBundleScope"]')];
       radios.forEach(r => { r.checked = (r.value === 'all'); });   // default: every school in the ticked lists
@@ -216,7 +219,7 @@
         try {
           for (const g of PDF_GROUPS) {
             if (!byKind[g.kind]) continue;
-            const cats = g.cats.filter(c => listKeys.includes(c));
+            const cats = opts.mode === 'pdf' ? g.cats : g.cats.filter(c => listKeys.includes(c));
             const filtered = filteredOf(g.kind);
             if (scope === 'all' && !cats.length) { toast('Tick ' + g.title + ' in the school list above to download these documents.', false); continue; }
             if (scope === 'filtered' && !filtered) { toast('No filtered ' + g.title + ' list is on screen — choose "All schools in the ticked list(s)".', false); continue; }
@@ -283,9 +286,16 @@
     const pdfMode = opts.mode === 'pdf';
     const intro = el.querySelector('#seIntro');
     if (!el._introHtml) el._introHtml = intro.innerHTML;
-    el.querySelector('#seTitle').textContent = pdfMode ? 'Download PDFs' : 'Download School Lists';
+    el.querySelector('#seTitle').textContent = pdfMode ? ('Download PDFs — ' + (((opts.bundle && opts.bundle.kind) === 'private') ? 'Private Schools' : 'Public Schools')) : 'Download School Lists';
     intro.innerHTML = pdfMode ? 'Tick the school list(s) whose documents you want, then choose the document type(s) below.' : el._introHtml;
     go.style.display = pdfMode ? 'none' : '';
+    // PDF mode shows ONLY the available document types (cards) — no school list, no Excel controls.
+    el.querySelector('#seList').style.display = pdfMode ? 'none' : 'flex';
+    el.querySelector('#seListTools').style.display = pdfMode ? 'none' : '';
+    intro.style.display = pdfMode ? 'none' : '';
+    const bb = el.querySelector('#seBundleBox');
+    bb.style.border = pdfMode ? '0' : '1px dashed var(--b0)'; bb.style.padding = pdfMode ? '0' : '12px'; bb.style.marginTop = pdfMode ? '0' : '16px';
+    el.querySelector('#seBundleHead').style.display = pdfMode ? 'none' : '';
     if (pdfMode) fBtn.style.display = 'none';
     if (el.querySelector('#seBundleBox')) el.querySelector('#seBundleBox').style.display = (pdfMode && root.CertBundle) ? '' : 'none';
     bootstrap.Modal.getOrCreateInstance(el).show();
