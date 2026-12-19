@@ -14,6 +14,10 @@ data class FundTxn(val id: String, val date: String, val type: String, val incom
 class FundReceipts(val quarters: Map<Int, Double>, val other: Double, val profit: Double)
 data class FundArchive(val id: String, val yearId: String, val status: String, val schools: String, val generatedAt: String, val driveUrl: String, val error: String)
 
+data class FundImportDetail(val row: Int, val emis: String, val status: String, val reason: String)
+class FundImportChunk(val imported: Int, val skipped: Int, val failed: Int, val details: List<FundImportDetail>, val error: String)
+class FundImportSummary(val total: Int, val imported: Int, val skipped: Int, val failed: Int, val notable: List<FundImportDetail>)
+
 /** FUND Record Management (NSB / FTF): same tables, functions and edge functions as the web portal's js/fund.js. */
 object FundApi {
 
@@ -250,4 +254,41 @@ object FundApi {
 
     suspend fun downloadArchive(archiveId: String, token: String): HttpBytes =
         AuthApi.getFunctionBytes("fund-download-archive?archive_id=" + enc(archiveId), token)
+
+    // ---- bulk Excel import (admin only; the database function enforces the rules) ----
+
+    /** Sends one chunk of rows to fund_bulk_import_nsb / fund_bulk_import_ftf, like the web. */
+    suspend fun bulkImport(fundType: String, rows: List<Map<String, String>>, token: String): FundImportChunk {
+        val arr = JSONArray()
+        for (r in rows) {
+            val o = JSONObject()
+            for ((k, v) in r) o.put(k, v)
+            arr.put(o)
+        }
+        val body = JSONObject().put("p_rows", arr).toString()
+        val r = AuthApi.rpc(if (fundType == "NSB") "fund_bulk_import_nsb" else "fund_bulk_import_ftf", body, token)
+        if (r.code !in 200..299) return FundImportChunk(0, 0, rows.size, emptyList(), errorOf(r.body, "HTTP " + r.code))
+        return try {
+            val o = JSONObject(r.body)
+            val da = o.optJSONArray("details") ?: JSONArray()
+            val details = ArrayList<FundImportDetail>()
+            for (i in 0 until da.length()) {
+                val d = da.getJSONObject(i)
+                details.add(FundImportDetail(d.optInt("row"), d.str("emis"), d.str("status"), d.str("reason")))
+            }
+            FundImportChunk(o.optInt("imported"), o.optInt("skipped"), o.optInt("failed"), details, "")
+        } catch (e: Exception) {
+            FundImportChunk(0, 0, rows.size, emptyList(), "Unexpected reply from the server.")
+        }
+    }
+
+    /** Ids of the financial years with these labels (used to refresh their annual archives after an import). */
+    suspend fun yearIds(labels: List<String>, token: String): List<String> {
+        if (labels.isEmpty()) return emptyList()
+        val inList = labels.joinToString(",") { enc(it) }
+        val a = rows("fund_financial_years?select=id,financial_year&financial_year=in.($inList)", token)
+        val out = ArrayList<String>()
+        for (i in 0 until a.length()) out.add(a.getJSONObject(i).str("id"))
+        return out
+    }
 }

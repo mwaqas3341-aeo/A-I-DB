@@ -56,7 +56,7 @@ Legend: ✅ native and confirmed · 🟡 native, waiting for phone test · 🔧 
 | Inspection Allowance — Performance Certificate | Months, Open/Closed, KPI table, totals, certificate PDF, preselect after bill | 🟡 |
 | Inspection Allowance — Prepare Budget (TR/admin) | Tehsil/Wing/Year, Letter Recipient, Google Connection, months (up to 4), roster with deductions + fairness warning, PDF Output (cumulative/separate), Preview Budget, Confirm & Prepare Budget (saves, letter PDF, email) | 🟡 |
 | Inspection Allowance — AEO Bills & Performance (TR/admin) | Tehsil / Wing, Search AEO, Download All Bills, Download All Performances, per-AEO Download Bill (cumulative / individually) and Download Performance, bulk pickers, bulk performance step-through (Skip / Cancel bulk run / Download & Next) | 🟡 |
-| Fund Records (NSB / FTF) | Hub (NSB, FTF, Annual Archives); My NSB/FTF Excel (This Year, Full Workbook); Financial Year + school search + cards; account details; Start Ledger; summary; NSB quarterly income + monthly expenses; FTF monthly ledger; edits (opening balance, monthly income/expense, receipts); Recent Transactions (admin delete); admin template downloads; Annual Archives download | 🟡 · ⬜ admin Excel import upload, Drive connect (open on web) |
+| Fund Records (NSB / FTF) | Hub (NSB, FTF, Annual Archives); My NSB/FTF Excel (This Year, Full Workbook); Financial Year + school search + cards; account details; Start Ledger; summary; NSB quarterly income + monthly expenses; FTF monthly ledger; edits (opening balance, monthly income/expense, receipts); Recent Transactions (admin delete); admin template downloads; Annual Archives download; admin Bulk NSB/FTF Excel Import (choose file, preview, Import Now in chunks of 250, summary, archive refresh) | 🟡 · ⬜ Drive connect (Google sign-in, opens web) |
 | Staff Statement (HR) | | ⬜ |
 | Dispatch Register | | ⬜ (tables location to confirm) |
 | Admin Panel | | ⬜ |
@@ -90,6 +90,7 @@ Native: read-only ☐   writes ☐   downloads ☐   uploads ☐   tested on pho
 ```
 
 ## 6. Change log (newest first)
+- 19 Dec 2026 — Fund Records: native admin Bulk NSB/FTF Excel Import (file picker, own .xlsx/.csv reader `data/FundImport.kt` tested on real files, same column matching and messages as the web, chunks of 250 through fund_bulk_import_nsb/ftf, summary, workbook and archive refresh). Old .xls files are not read (message tells the user to save as .xlsx). Google Drive connect still opens the web page.
 - 19 Dec 2026 — Build fix: runs 23–26 failed with "Platform declaration clash" (a `var tehsil` and a `fun setTehsil` in the same class share one JVM name). Renamed the functions (pickTehsil, pickWing, pickYearValue, pickArchiveType). Rule: never name a function `setX`/`getX` when the class has a property `x`.
 - 18 Dec 2026 — Fund Records native (read, edits, workbook and archive downloads, templates). Adds OkHttp (PATCH requests) and binary downloads.
 - 17 Dec 2026 — Inspection Allowance AEO Bills & Performance tab (all web actions; bill and certificate PDFs through the hidden web page with the target AEO's profile).

@@ -5,6 +5,9 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import android.provider.OpenableColumns
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -35,6 +38,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,11 +57,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.mwaqas.aidb.shell.auth.AuthRepository
 import com.mwaqas.aidb.shell.auth.UserProfile
 import com.mwaqas.aidb.shell.data.FundAccount
 import com.mwaqas.aidb.shell.data.FundApi
 import com.mwaqas.aidb.shell.data.FundArchive
+import com.mwaqas.aidb.shell.data.FundImportDetail
+import com.mwaqas.aidb.shell.data.FundImportParser
+import com.mwaqas.aidb.shell.data.FundImportSummary
 import com.mwaqas.aidb.shell.data.FundMonthRow
 import com.mwaqas.aidb.shell.data.FundReceipts
 import com.mwaqas.aidb.shell.data.FundSchool
@@ -386,6 +395,127 @@ private class FundController(
         }
     }
 
+    // ---- bulk Excel import (admin) ----
+    var importOpen by mutableStateOf(false)
+    var importNsb by mutableStateOf(true)
+    var importFile by mutableStateOf("")
+    var importRows by mutableStateOf<List<Map<String, String>>>(emptyList())
+    var importIssues by mutableStateOf<List<String>>(emptyList())
+    var importRunning by mutableStateOf(false)
+    var importProgress by mutableStateOf("")
+    var importSummary by mutableStateOf<FundImportSummary?>(null)
+
+    fun openImport(nsb: Boolean) {
+        importNsb = nsb
+        importFile = ""
+        importRows = emptyList()
+        importIssues = emptyList()
+        importProgress = ""
+        importSummary = null
+        importOpen = true
+    }
+
+    fun closeImport() {
+        if (!importRunning) importOpen = false
+    }
+
+    fun onImportFile(uri: Uri) {
+        if (importRunning) return
+        scope.launch {
+            try {
+                val got = withContext(Dispatchers.IO) {
+                    var n = "file"
+                    val cur = app.contentResolver.query(uri, null, null, null, null)
+                    if (cur != null) {
+                        cur.use {
+                            if (it.moveToFirst()) {
+                                val ix = it.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                                if (ix >= 0) n = it.getString(ix) ?: n
+                            }
+                        }
+                    }
+                    val b = app.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw Exception("Could not open the file.")
+                    Pair(n, b)
+                }
+                val parsed = FundImportParser.parse(importNsb, FundImportParser.readTable(got.second))
+                if (parsed.rows.isEmpty()) {
+                    toast(null, "That file has no data rows.")
+                } else {
+                    importFile = got.first
+                    importRows = parsed.rows
+                    importIssues = parsed.issues
+                    importSummary = null
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                toast(null, "Could not read that file: " + (e.message ?: "unknown error"))
+            }
+        }
+    }
+
+    /** "Import Now": sends the rows in chunks of 250, then shows the summary and refreshes the archives. */
+    fun runImport() {
+        val rows = importRows
+        if (rows.isEmpty() || importRunning) return
+        importRunning = true
+        val type = if (importNsb) "NSB" else "FTF"
+        scope.launch {
+            var imported = 0
+            var skipped = 0
+            var failed = 0
+            val details = ArrayList<FundImportDetail>()
+            val yearLabels = LinkedHashSet<String>()
+            try {
+                var i = 0
+                while (i < rows.size) {
+                    val end = minOf(i + 250, rows.size)
+                    val chunk = rows.subList(i, end)
+                    importProgress = "Importing… " + i + " / " + rows.size
+                    val res = FundApi.bulkImport(type, chunk, token())
+                    if (res.error.isNotEmpty()) {
+                        failed += chunk.size
+                        for ((k, r) in chunk.withIndex()) details.add(FundImportDetail(i + k + 1, r["emis_code"] ?: "", "failed", res.error))
+                    } else {
+                        imported += res.imported
+                        skipped += res.skipped
+                        failed += res.failed
+                        for (d in res.details) {
+                            val g = d.copy(row = i + d.row)
+                            details.add(g)
+                            if (g.status == "imported") {
+                                val label = rows.getOrNull(g.row - 1)?.get("financial_year") ?: ""
+                                if (label.isNotEmpty()) yearLabels.add(label)
+                            }
+                        }
+                    }
+                    i = end
+                }
+                importSummary = FundImportSummary(rows.size, imported, skipped, failed, details.filter { it.status != "imported" })
+                val text = "Import finished — $imported imported/updated, $skipped skipped, $failed failed."
+                if (failed == 0) toast(text, null) else toast(null, text)
+                if (imported > 0) {
+                    try {
+                        val t = token()
+                        FundApi.syncWorkbook(type, t)
+                        for (id in FundApi.yearIds(yearLabels.toList(), t)) {
+                            scope.launch {
+                                try { FundApi.generateArchive(type, id, token()) } catch (e: Exception) { if (e is kotlinx.coroutines.CancellationException) throw e }
+                            }
+                        }
+                    } catch (e: Exception) {
+                        if (e is kotlinx.coroutines.CancellationException) throw e
+                    }
+                }
+                if (emis.isNotEmpty() && (view == "nsb" || view == "ftf")) loadAccount()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                fail(e)
+            }
+            importProgress = ""
+            importRunning = false
+        }
+    }
+
     // ---- archives ----
     fun pickArchiveType(t: String) {
         arcType = t
@@ -444,6 +574,7 @@ fun FundScreen(user: UserProfile, vm: InspectionViewModel, openWeb: (String?) ->
     var note by remember { mutableStateOf<Pair<String?, String?>>(Pair(null, null)) }
     val c = remember { FundController(app, scope, AuthRepository.get(app), user) { m, e -> note = Pair(m, e) } }
     BackHandler(enabled = c.view != "hub") { c.back() }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> if (uri != null) c.onImportFile(uri) }
 
     Column(Modifier.fillMaxSize()) {
         val noteText = note.second ?: note.first
@@ -484,6 +615,7 @@ fun FundScreen(user: UserProfile, vm: InspectionViewModel, openWeb: (String?) ->
             dismissButton = { TextButton(onClick = { c.edit = null }) { Text("Cancel") } },
         )
     }
+    if (c.importOpen) ImportDialog(c) { picker.launch(arrayOf("*/*")) }
     val del = c.deleteId
     if (del != null) {
         AlertDialog(
@@ -592,7 +724,7 @@ private fun FundView(c: FundController, openWeb: (String?) -> Unit) {
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(onClick = { c.downloadTemplate(nsb) }) { Text(if (nsb) "Download NSB Template" else "Download FTF Template", fontSize = 12.sp) }
-                        Button(onClick = { openWeb(if (nsb) "fund-nsb" else "fund-ftf") }) { Text(if (nsb) "Upload NSB Excel" else "Upload FTF Excel", fontSize = 12.sp) }
+                        Button(onClick = { c.openImport(nsb) }) { Text(if (nsb) "Upload NSB Excel" else "Upload FTF Excel", fontSize = 12.sp) }
                     }
                 }
             }
@@ -852,5 +984,103 @@ private fun FPanel(modifier: Modifier = Modifier, content: @Composable () -> Uni
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
     ) {
         Column(Modifier.padding(14.dp)) { content() }
+    }
+}
+
+@Composable
+private fun ImportDialog(c: FundController, onPick: () -> Unit) {
+    val nsb = c.importNsb
+    val cols = if (nsb) FundImportParser.NSB_PREVIEW_COLUMNS else FundImportParser.FTF_PREVIEW_COLUMNS
+    val summary = c.importSummary
+    Dialog(onDismissRequest = { c.closeImport() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().background(FBLUE).padding(14.dp)) {
+                    Text("Bulk " + (if (nsb) "NSB" else "FTF") + " Excel Import", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    item {
+                        Text(
+                            if (nsb) "Download the template, fill in EMIS Code + Financial Year for each school, and any of Q1–Q4 / Other Income / Profit / Opening Balance you want to set. Leave a cell blank to leave that figure untouched — it will never be overwritten with 0."
+                            else "Download the template, fill in EMIS Code + Financial Year + Month (1–12) for each school-month, and Income / Expense / Opening Balance you want to set. Leave a cell blank to leave that figure untouched — it will never be overwritten with 0.",
+                            fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    item {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(onClick = { c.downloadTemplate(nsb) }) { Text("Download Excel Template", fontSize = 12.sp) }
+                            Button(onClick = onPick, enabled = !c.importRunning) { Text(if (c.importFile.isEmpty()) "Choose file" else "Change file", fontSize = 12.sp) }
+                        }
+                    }
+                    if (c.importFile.isNotEmpty() && summary == null) {
+                        item {
+                            FPanel {
+                                val n = c.importRows.size
+                                Text(n.toString() + " row" + (if (n == 1) "" else "s") + " loaded from \"" + c.importFile + "\".", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                                if (c.importIssues.isNotEmpty()) {
+                                    Text(c.importIssues.joinToString(" ") + " — fix the file and re-upload before importing.", fontSize = 12.sp, color = FRED, modifier = Modifier.padding(top = 4.dp))
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Column(Modifier.horizontalScroll(rememberScrollState())) {
+                                    Row { for (k in cols) Hd(k, 110) }
+                                    for (r in c.importRows.take(10)) {
+                                        Row(Modifier.padding(vertical = 2.dp)) { for (k in cols) Cell(r[k] ?: "", 110) }
+                                    }
+                                }
+                                if (n > 10) Text("…and " + (n - 10) + " more row(s)", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+                            }
+                        }
+                    }
+                    if (c.importRunning) {
+                        item {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(Modifier.width(18.dp).height(18.dp), strokeWidth = 2.dp)
+                                Text("  " + c.importProgress, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+                    if (summary != null) {
+                        item {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SummaryCard("Total Rows", summary.total, Color(0xFF64748B), Modifier.weight(1f))
+                                SummaryCard("Imported / Updated", summary.imported, FGREEN, Modifier.weight(1f))
+                                SummaryCard("Skipped", summary.skipped, Color(0xFFD97706), Modifier.weight(1f))
+                                SummaryCard("Failed", summary.failed, FRED, Modifier.weight(1f))
+                            }
+                        }
+                        if (summary.notable.isEmpty()) {
+                            item { Text("Every row imported cleanly — nothing skipped or failed.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                        } else {
+                            item { Text("Row · EMIS · Status · Reason", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                            for (d in summary.notable) {
+                                item {
+                                    Column(Modifier.fillMaxWidth()) {
+                                        Row {
+                                            Text(d.row.toString() + " · " + (if (d.emis.isEmpty()) "—" else d.emis) + " · ", fontSize = 12.sp)
+                                            Text(d.status.replaceFirstChar { it.uppercase() }, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = if (d.status == "skipped") Color(0xFFD97706) else FRED)
+                                        }
+                                        if (d.reason.isNotEmpty()) Text(d.reason, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(onClick = { c.closeImport() }, enabled = !c.importRunning, modifier = Modifier.weight(1f)) { Text("Close") }
+                    if (c.importRows.isNotEmpty() && c.importIssues.isEmpty() && summary == null) {
+                        Button(onClick = { c.runImport() }, enabled = !c.importRunning, modifier = Modifier.weight(1f)) { Text("Import Now") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SummaryCard(label: String, value: Int, color: Color, modifier: Modifier) {
+    Column(modifier.border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(8.dp)).padding(8.dp)) {
+        SmallLabel(label)
+        Text(value.toString(), fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, color = color)
     }
 }
