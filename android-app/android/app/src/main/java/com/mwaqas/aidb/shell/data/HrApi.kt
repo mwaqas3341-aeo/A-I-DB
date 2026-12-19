@@ -1,0 +1,237 @@
+package com.mwaqas.aidb.shell.data
+
+import com.mwaqas.aidb.shell.auth.AuthApi
+import com.mwaqas.aidb.shell.auth.UserProfile
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.Calendar
+import java.util.Locale
+
+/** One HR sheet (a left-menu entry of the web's Staff Statement). [status] is the staff status it lists; empty = not native yet. */
+class HrSheet(val key: String, val title: String, val subtitle: String, val status: String)
+
+/** One school of the user's area (the web's hrSchoolCache entry: d, w, t, m, s, e). */
+class HrSchool(val d: String, val w: String, val t: String, val m: String, val s: String, val e: String)
+
+/** One staff record. [v] holds the database columns as text; [blob] is the lower-case text the keyword search looks in. */
+class HrStaff(val v: Map<String, String>, val blob: String) {
+    fun f(col: String): String = v[col] ?: ""
+}
+
+/** Which of the four filter dropdowns are fixed for this user (web: jurisdiction-lock.js). */
+class HrLock(val district: Boolean, val wing: Boolean, val tehsil: Boolean, val markaz: Boolean)
+
+/**
+ * Staff Statement (HR). The staff tables live in a separate database project, so every read goes through the
+ * `hr-gateway` edge function exactly like the web portal's js/api.js does.
+ */
+object HrApi {
+
+    val SHEETS: List<HrSheet> = listOf(
+        HrSheet("Staff", "Active Staff", "Browse and manage all active teaching staff records", "active"),
+        HrSheet("Retirement", "Retirements", "Staff who have retired from service", "retired"),
+        HrSheet("Resignation", "Resignations", "Staff who have resigned from service", "resigned"),
+        HrSheet("Deceased", "Death Cases", "Deceased staff records", "deceased"),
+        HrSheet("Termination", "Terminations", "Staff whose service was terminated", "terminated"),
+        HrSheet("ContractEnded", "Contract Ended Employees", "Contract staff whose contract has ended — renew to reassign and reactivate", "contract_ended"),
+        HrSheet("Deleted_Archive", "Deleted Archive", "Soft-deleted records stored for audit", "deleted"),
+        HrSheet("AwaitingPosting", "Awaiting Posting", "Employees with no permanent school posting", ""),
+        HrSheet("TemporaryDuty", "Temporary Duty", "Employees currently on Temporary Duty at another school", ""),
+        HrSheet("Transfer_History", "Transfer History", "All transfer records and movement history", ""),
+        HrSheet("Promotions_History", "Promotions History", "All promotion events and scale changes", ""),
+        HrSheet("TD_History", "Temporary Duty History", "Every Temporary Duty created, completed, or cancelled", ""),
+        HrSheet("AwaitingPosting_History", "Awaiting Posting Issues", "Permanent assignments made from Awaiting Posting — reversible if made in error", ""),
+    )
+
+    /** Database column to the display header, in the web's order (STAFF_COL_MAP in js/api.js). */
+    val COLUMNS: List<Pair<String, String>> = listOf(
+        "school_emis_code" to "SCHOOL EMIS CODE",
+        "school_name" to "SCHOOL NAME",
+        "markaz_name" to "MARKAZ NAME",
+        "district" to "District",
+        "wing" to "Wing",
+        "tehsil" to "Tehsil",
+        "personal_no" to "PERSONAL NO.",
+        "name_of_teacher" to "NAME OF TEACHER",
+        "parent_name" to "PARENT NAME",
+        "date_of_birth" to "DATE OF BIRTH",
+        "gender" to "GENDER",
+        "cnic" to "CNIC",
+        "address_as_per_cnic" to "ADDRESS AS PER CNIC",
+        "designation" to "DESIGNATION",
+        "working_as_head" to "WORKING AS HEAD",
+        "bps" to "BPS",
+        "pps" to "PPS",
+        "nature_of_job" to "NATURE OF JOB",
+        "date_of_permanentization" to "date of regularization",
+        "date_of_entry_govt_service" to "DATE OF ENTRY IN GOVT- SERVICE",
+        "first_place_of_posting" to "FIRST PLACE OF POSTING",
+        "date_of_posting_present_school" to "DATE OF POSTING IN PRESENT SCHOOL",
+        "date_of_joining_present_scale" to "DATE OF JOINING IN PRESENT SCALE",
+        "subject" to "SUBJECT",
+        "academic_qualification" to "ACADEMIC QUALIFICATION",
+        "professional_qualification" to "PROFESSIONAL QUALIFICATION",
+        "cell_no" to "CELL NO",
+        "whatsapp_no" to "WHATSAPP NO.",
+        "email_id" to "EMAIL ID",
+        "bank_name_branch_code" to "BANK NAME & BRANCH CODE WHERE SALARY IS CREDIT",
+        "salary_account_iban_no" to "SALARY ACCOUNT IBAN NO.",
+        "date_of_retirement" to "DATE OF RETIREMENT",
+        "contract_end_date" to "CONTRACT END DATE",
+        "contract_end_order_no" to "CONTRACT END ORDER NO",
+        "contract_end_remarks" to "CONTRACT END REMARKS",
+        "contract_renewal_order_no" to "CONTRACT RENEWAL ORDER NO",
+        "contract_start_date" to "CONTRACT START DATE",
+        "contract_tenure_months" to "CONTRACT TENURE MONTHS",
+        "contract_expected_end_date" to "CONTRACT EXPECTED END DATE",
+        "status" to "Status",
+        "changes_made_by" to "Changes Made by",
+        "changes_made_at" to "Time",
+    )
+
+    private fun JSONObject.text(name: String): String = if (!has(name) || isNull(name)) "" else opt(name).toString().trim()
+
+    private fun errorOf(body: String, fallback: String): String = try {
+        val o = JSONObject(body)
+        o.optString("error", "").ifBlank { o.optString("message", "").ifBlank { fallback } }
+    } catch (e: Exception) {
+        fallback
+    }
+
+    /** One read through hr-gateway. Returns the `data` array of the reply. */
+    private suspend fun gatewaySelect(table: String, columns: String, filters: JSONObject, orders: JSONArray?, token: String): JSONArray {
+        val body = JSONObject().put("table", table).put("operation", "select").put("columns", columns).put("filters", filters)
+        if (orders != null) body.put("orders", orders)
+        val r = AuthApi.postFunction("hr-gateway", body.toString(), token)
+        if (r.code !in 200..299) throw Exception(errorOf(r.body, "Gateway error (" + r.code + ")"))
+        val data = JSONObject(r.body).opt("data")
+        return if (data is JSONArray) data else JSONArray()
+    }
+
+    /** The staff of one status sheet, narrowed to the user's area exactly like the web (_buildUserSchoolFilter on school_emis_code). */
+    suspend fun staff(sheet: HrSheet, u: UserProfile, token: String): List<HrStaff> {
+        val orders = JSONArray().put(JSONObject().put("col", "name_of_teacher").put("ascending", true))
+        val a = gatewaySelect("staff", "*", JSONObject().put("status", sheet.status), orders, token)
+        val filter = Scope.schoolFilter(u, "school_emis_code")
+        val out = ArrayList<HrStaff>()
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            val m = LinkedHashMap<String, String>()
+            for ((col, _) in COLUMNS) m[col] = o.text(col)
+            if (filter != null && !filter(m)) continue
+            val blob = COLUMNS.joinToString(" ") { m[it.first] ?: "" }.lowercase()
+            out.add(HrStaff(m, blob))
+        }
+        return out
+    }
+
+    /** Awaiting Posting and Temporary Duty totals for the two cards (web: getHrSummaryCounts). */
+    suspend fun counts(token: String): Pair<Int, Int> {
+        val awaiting = gatewaySelect(
+            "staff_awaiting_posting", "id,previous_district,previous_wing,previous_tehsil,previous_markaz",
+            JSONObject().put("status", JSONObject().put("in", JSONArray().put("awaiting").put("on_temporary_duty"))), null, token,
+        )
+        val td = gatewaySelect("staff_temporary_duty", "id", JSONObject().put("status", "active"), null, token)
+        return Pair(awaiting.length(), td.length())
+    }
+
+    /** The user's schools for the District / Wing / Tehsil / Markaz dropdowns and the "no head" card (web: getSchoolHierarchyForUser). */
+    suspend fun schools(u: UserProfile, token: String): List<HrSchool> {
+        val filter = Scope.schoolFilter(u, "emis")
+        val out = ArrayList<HrSchool>()
+        var cursor: String? = null
+        while (true) {
+            var path = "schools?select=district,wing,tehsil,markaz,school_name,emis&order=emis.asc&limit=1000"
+            if (cursor != null) path += "&emis=gt." + DashboardApi.enc(cursor)
+            val r = AuthApi.get(path, token)
+            if (r.code !in 200..299) throw Exception(errorOf(r.body, "Could not load the school list (" + r.code + ")"))
+            val a = JSONArray(r.body)
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                val row = mapOf<String, String?>(
+                    "district" to o.text("district"), "wing" to o.text("wing"), "tehsil" to o.text("tehsil"),
+                    "markaz_name" to o.text("markaz"), "emis" to o.text("emis"),
+                )
+                if (filter != null && !filter(row)) continue
+                out.add(HrSchool(o.text("district"), o.text("wing"), o.text("tehsil"), o.text("markaz"), o.text("school_name"), o.text("emis")))
+            }
+            if (a.length() < 1000) break
+            cursor = a.getJSONObject(a.length() - 1).text("emis")
+        }
+        return out
+    }
+
+    /** Which dropdowns are fixed for this user (web: getJurisdictionLockLevel + applyJurisdictionLock). */
+    fun lockFor(u: UserProfile): HrLock {
+        if (u.isAdmin) return HrLock(false, false, false, false)
+        if (!u.isAeo) {
+            val d = (u.designation ?: "").lowercase().filter { it in 'a'..'z' }
+            if (d == "dydeo") return HrLock(true, true, true, false)
+            if (d == "deo") return HrLock(true, true, false, false)
+            if (d == "ceo") return HrLock(true, false, false, false)
+        }
+        val type = (u.scopeType ?: "").trim()
+        val tags = (u.scopeValue ?: "").split(',').map { it.trim() }.filter { it.isNotEmpty() }
+        if (tags.isNotEmpty()) {
+            when (type) {
+                "District" -> return HrLock(false, false, false, false)
+                "Wing" -> return HrLock(true, tags.size <= 1, false, false)
+                "Tehsil" -> return HrLock(true, true, tags.size <= 1, false)
+                "Markaz" -> return HrLock(true, true, true, false)
+            }
+        }
+        return HrLock(true, true, true, true)
+    }
+
+    private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
+    private val DMY = Regex("^(\\d{1,2})-([A-Za-z]{3})-(\\d{4})$")
+    private val YMD = Regex("^(\\d{4})-(\\d{2})-(\\d{2})")
+
+    /** Date text as the web reads it (DD-Mon-YYYY or YYYY-MM-DD) as a day number, or null. */
+    fun parseDate(textIn: String?): Calendar? {
+        val s = (textIn ?: "").trim()
+        if (s.isEmpty()) return null
+        val dmy = DMY.find(s)
+        if (dmy != null) {
+            val mo = MONTHS.indexOf(dmy.groupValues[2].lowercase())
+            if (mo < 0) return null
+            return day(dmy.groupValues[3].toInt(), mo, dmy.groupValues[1].toInt())
+        }
+        val ymd = YMD.find(s)
+        if (ymd != null) return day(ymd.groupValues[1].toInt(), ymd.groupValues[2].toInt() - 1, ymd.groupValues[3].toInt())
+        return null
+    }
+
+    private fun day(y: Int, m: Int, d: Int): Calendar {
+        val c = Calendar.getInstance(Locale.US)
+        c.clear()
+        c.set(y, m, d, 0, 0, 0)
+        return c
+    }
+
+    /** Staff whose retirement date falls between now and one year from now, soonest first (web: Retiring within 1 Year). */
+    fun retiringWithinYear(rows: List<HrStaff>): List<Pair<HrStaff, Calendar>> {
+        val now = Calendar.getInstance(Locale.US)
+        val limit = Calendar.getInstance(Locale.US)
+        limit.add(Calendar.YEAR, 1)
+        val out = ArrayList<Pair<HrStaff, Calendar>>()
+        for (r in rows) {
+            val d = parseDate(r.f("date_of_retirement")) ?: continue
+            if (!d.before(now) && !d.after(limit)) out.add(Pair(r, d))
+        }
+        out.sortBy { it.second.timeInMillis }
+        return out
+    }
+
+    /** The web's row order for every Staff view: Markaz (A to Z), then EMIS, then BPS highest first. */
+    val ROW_ORDER: Comparator<HrStaff> = Comparator { a, b ->
+        val c1 = a.f("markaz_name").lowercase().compareTo(b.f("markaz_name").lowercase())
+        if (c1 != 0) return@Comparator c1
+        val ea = a.f("school_emis_code").toIntOrNull() ?: 0
+        val eb = b.f("school_emis_code").toIntOrNull() ?: 0
+        if (ea != eb) return@Comparator ea.compareTo(eb)
+        val ba = a.f("bps").toIntOrNull() ?: 0
+        val bb = b.f("bps").toIntOrNull() ?: 0
+        bb.compareTo(ba)
+    }
+}

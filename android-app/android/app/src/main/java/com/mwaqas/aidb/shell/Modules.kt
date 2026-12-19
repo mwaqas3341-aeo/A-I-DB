@@ -35,7 +35,7 @@ object ModuleCatalog {
     val all: List<ModuleItem> = listOf(
         ModuleItem("home", "Dashboard", "Markaz overview, links and notices", "home", Icons.Filled.Home),
         ModuleItem("school-data", "School General Data", "Public, outsourced, PEF, PIEMA and private schools", "school-data", Icons.Filled.List, ModuleStatus.READ_ONLY),
-        ModuleItem("hr", "Staff Statement", "Teaching and non-teaching staff records", "hr", Icons.Filled.Person),
+        ModuleItem("hr", "Staff Statement", "Teaching and non-teaching staff records", "hr", Icons.Filled.Person, ModuleStatus.READ_ONLY),
         ModuleItem("inspection", "Inspection Allowance", "Bills, performance certificates and budgets", "inspection-allowance", Icons.Filled.CheckCircle, ModuleStatus.READ_ONLY),
         ModuleItem("visit-planner", "Visit Planner", "Monthly school visit plans and actual visits", "visit-planner", Icons.Filled.DateRange, ModuleStatus.READ_ONLY),
         ModuleItem("fund", "FUND Records", "NSB and FTF financial records", "fund", Icons.Filled.ShoppingCart, ModuleStatus.NATIVE),

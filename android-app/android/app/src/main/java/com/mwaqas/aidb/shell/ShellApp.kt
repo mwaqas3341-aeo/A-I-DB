@@ -267,6 +267,7 @@ fun ShellApp(
                         else if (m?.id == "visit-planner") VisitPlannerScreen(user, visits, openWeb)
                         else if (m?.id == "inspection") InspectionScreen(user, inspection, openWeb)
                         else if (m?.id == "fund") FundScreen(user, inspection, openWeb)
+                        else if (m?.id == "hr") HrScreen(user, openWeb)
                         else ModuleScreen(m, openWeb)
                     }
                 }

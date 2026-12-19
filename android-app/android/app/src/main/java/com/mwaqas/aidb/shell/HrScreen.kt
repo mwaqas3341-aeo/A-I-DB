@@ -1,0 +1,600 @@
+package com.mwaqas.aidb.shell
+
+import android.app.Application
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.mwaqas.aidb.shell.auth.AuthRepository
+import com.mwaqas.aidb.shell.auth.UserProfile
+import com.mwaqas.aidb.shell.data.HrApi
+import com.mwaqas.aidb.shell.data.HrSchool
+import com.mwaqas.aidb.shell.data.HrSheet
+import com.mwaqas.aidb.shell.data.HrStaff
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.launch
+import java.util.Calendar
+
+private val HBLUE = Color(0xFF2563EB)
+private val HAMBER = Color(0xFFD97706)
+private val HRED = Color(0xFFDC2626)
+private val HGREEN = Color(0xFF059669)
+
+/**
+ * Staff Statement (HR), read-only first: the web's sheets, filters (District / Wing / Tehsil / Markaz / EMIS / keyword),
+ * summary cards, record list and View Details. Staff tables are read through the hr-gateway edge function like the web.
+ */
+private class HrController(
+    private val scope: CoroutineScope,
+    private val repo: AuthRepository,
+    private val user: UserProfile,
+    private val toast: (String?, String?) -> Unit,
+) {
+    val lock = HrApi.lockFor(user)
+
+    var sheet by mutableStateOf(HrApi.SHEETS[0])
+    var schools by mutableStateOf<List<HrSchool>>(emptyList())
+    var schoolsStatus by mutableStateOf("loading")      // loading | ready | error
+    var schoolsError by mutableStateOf("")
+    var fDistrict by mutableStateOf("")
+    var fWing by mutableStateOf("")
+    var fTehsil by mutableStateOf("")
+    var fMarkaz by mutableStateOf("")
+    var fEmis by mutableStateOf("")
+    var fKeyword by mutableStateOf("")
+    var pageSize by mutableStateOf(50)
+    var page by mutableStateOf(1)
+    var loading by mutableStateOf(false)
+    var loaded by mutableStateOf(false)
+    var results by mutableStateOf<List<HrStaff>>(emptyList())
+    var retiring by mutableStateOf<List<Pair<HrStaff, Calendar>>>(emptyList())
+    var noHead by mutableStateOf<List<HrSchool>>(emptyList())
+    var headCount by mutableStateOf(0)
+    var awaitingCount by mutableStateOf<Int?>(null)
+    var tdCount by mutableStateOf<Int?>(null)
+    var detail by mutableStateOf<HrStaff?>(null)
+    var panel by mutableStateOf("")                      // "" | retiring | nohead
+
+    private val cache = HashMap<String, List<HrStaff>>()
+
+    private suspend fun token() = repo.accessToken()
+
+    private fun fail(e: Exception) {
+        if (e is kotlinx.coroutines.CancellationException) throw e
+        toast(null, e.message ?: "Something went wrong.")
+    }
+
+    // ---- dropdown options (each level narrows the next, like the web) ----
+    fun districts(): List<String> = schools.map { it.d }.filter { it.isNotEmpty() }.distinct().sorted()
+    fun wings(): List<String> = schools.filter { fDistrict.isEmpty() || it.d == fDistrict }.map { it.w }.filter { it.isNotEmpty() }.distinct().sorted()
+    fun tehsils(): List<String> = schools.filter { (fDistrict.isEmpty() || it.d == fDistrict) && (fWing.isEmpty() || it.w == fWing) }
+        .map { it.t }.filter { it.isNotEmpty() }.distinct().sorted()
+    fun markazes(): List<String> = schools.filter { (fDistrict.isEmpty() || it.d == fDistrict) && (fWing.isEmpty() || it.w == fWing) && (fTehsil.isEmpty() || it.t == fTehsil) }
+        .map { it.m }.filter { it.isNotEmpty() }.distinct().sorted()
+
+    fun pickDistrict(v: String) { fDistrict = v; fWing = ""; fTehsil = ""; fMarkaz = "" }
+    fun pickWing(v: String) { fWing = v; fTehsil = ""; fMarkaz = "" }
+    fun pickTehsil(v: String) { fTehsil = v; fMarkaz = "" }
+
+    /** Start the dropdowns at the user's own posting, like the web's convenience preselect. */
+    private fun preselect() {
+        fDistrict = ""; fWing = ""; fTehsil = ""; fMarkaz = ""
+        if (user.isAdmin) return
+        val d = (user.district ?: "").trim()
+        if (d.isNotEmpty() && d in districts()) {
+            fDistrict = d
+            val w = (user.wing ?: "").trim()
+            if (w.isNotEmpty() && w in wings()) {
+                fWing = w
+                val t = (user.tehsil ?: "").trim()
+                if (t.isNotEmpty() && t in tehsils()) {
+                    fTehsil = t
+                    val m = (user.markaz ?: "").trim()
+                    if (m.isNotEmpty() && m in markazes()) fMarkaz = m
+                }
+            }
+        }
+    }
+
+    fun loadSchools() {
+        schoolsStatus = "loading"
+        scope.launch {
+            try {
+                schools = HrApi.schools(user, token())
+                schoolsStatus = "ready"
+                preselect()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                schoolsStatus = "error"
+                schoolsError = "Could not load the school list — your connection may be too slow or unstable right now."
+            }
+        }
+    }
+
+    fun loadCounts() {
+        scope.launch {
+            try {
+                val c = HrApi.counts(token())
+                awaitingCount = c.first
+                tdCount = c.second
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            }
+        }
+    }
+
+    fun pickSheet(s: HrSheet) {
+        sheet = s
+        clear()
+    }
+
+    fun clear() {
+        fEmis = ""
+        fKeyword = ""
+        preselect()
+        results = emptyList()
+        loaded = false
+        retiring = emptyList()
+        noHead = emptyList()
+        headCount = 0
+        page = 1
+    }
+
+    /** "Apply Filter": loads the sheet once, then filters it on the phone. */
+    fun applyFilter() {
+        page = 1
+        val sh = sheet
+        if (sh.status.isEmpty() || loading) return
+        val cached = cache[sh.key]
+        if (cached != null) {
+            runFilter(cached)
+            loadCounts()
+            return
+        }
+        loading = true
+        scope.launch {
+            try {
+                val rows = HrApi.staff(sh, user, token())
+                cache[sh.key] = rows
+                if (sheet.key == sh.key) runFilter(rows)
+                loadCounts()
+            } catch (e: Exception) {
+                fail(e)
+            }
+            loading = false
+        }
+    }
+
+    private fun runFilter(rows: List<HrStaff>) {
+        val dist = fDistrict.lowercase()
+        val wing = fWing.lowercase()
+        val teh = fTehsil.lowercase()
+        val mar = fMarkaz.lowercase()
+        val emis = fEmis.trim().lowercase()
+        val key = fKeyword.trim().lowercase()
+        val filtered = rows.filter { r ->
+            (dist.isEmpty() || r.f("district").lowercase() == dist) &&
+                (wing.isEmpty() || r.f("wing").lowercase() == wing) &&
+                (teh.isEmpty() || r.f("tehsil").lowercase() == teh) &&
+                (mar.isEmpty() || r.f("markaz_name").lowercase().contains(mar)) &&
+                (emis.isEmpty() || r.f("school_emis_code").lowercase().contains(emis)) &&
+                (key.isEmpty() || r.blob.contains(key))
+        }.sortedWith(HrApi.ROW_ORDER)
+        results = filtered
+        loaded = true
+        if (sheet.key == "Staff") {
+            retiring = HrApi.retiringWithinYear(filtered)
+            val heads = filtered.filter { it.f("working_as_head").lowercase() == "yes" }
+            headCount = heads.size
+            val withHead = heads.map { it.f("school_emis_code") }.filter { it.isNotEmpty() }.toSet()
+            val pool = schools.filter { s ->
+                (fDistrict.isEmpty() || s.d == fDistrict) && (fWing.isEmpty() || s.w == fWing) &&
+                    (fTehsil.isEmpty() || s.t == fTehsil) && (fMarkaz.isEmpty() || s.m == fMarkaz)
+            }
+            noHead = pool.filter { it.e.isNotEmpty() && it.e !in withHead }
+        }
+    }
+
+    fun totalPages(): Int = maxOf(1, (results.size + pageSize - 1) / pageSize)
+    fun pageRows(): List<HrStaff> {
+        val from = (page - 1) * pageSize
+        if (from >= results.size) return emptyList()
+        return results.subList(from, minOf(results.size, from + pageSize))
+    }
+    fun goPage(p: Int) {
+        if (p in 1..totalPages()) page = p
+    }
+    fun changePageSize(n: Int) {
+        pageSize = n
+        page = 1
+    }
+
+    init {
+        loadSchools()
+        loadCounts()
+    }
+}
+
+@Composable
+fun HrScreen(user: UserProfile, openWeb: (String?) -> Unit) {
+    val ctx = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val app = ctx.applicationContext as Application
+    var note by remember { mutableStateOf<Pair<String?, String?>>(Pair(null, null)) }
+    val c = remember { HrController(scope, AuthRepository.get(app), user) { m, e -> note = Pair(m, e) } }
+
+    Column(Modifier.fillMaxSize()) {
+        val noteText = note.second ?: note.first
+        if (noteText != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(noteText, fontSize = 13.sp, color = if (note.second != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f))
+                TextButton(onClick = { note = Pair(null, null) }) { Text("OK") }
+            }
+        }
+        HrBody(c, openWeb)
+    }
+
+    val d = c.detail
+    if (d != null) HrDetailDialog(d) { c.detail = null }
+    if (c.panel == "retiring") HrRetiringDialog(c) { c.panel = "" }
+    if (c.panel == "nohead") HrNoHeadDialog(c) { c.panel = "" }
+}
+
+@Composable
+private fun HrBody(c: HrController, openWeb: (String?) -> Unit) {
+    val sh = c.sheet
+    val isStaff = sh.key == "Staff"
+    LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        item {
+            var menu by remember { mutableStateOf(false) }
+            Column {
+                Text(sh.title, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
+                Text(sh.subtitle, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Spacer(Modifier.height(8.dp))
+                Box {
+                    OutlinedButton(onClick = { menu = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("Lists: " + sh.title, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text("▾", fontSize = 12.sp)
+                    }
+                    DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                        for (s in HrApi.SHEETS) {
+                            DropdownMenuItem(
+                                text = { Text(s.title + (if (s.status.isEmpty()) " (web)" else "")) },
+                                onClick = { menu = false; c.pickSheet(s) },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        if (sh.status.isEmpty()) {
+            item {
+                HPanel {
+                    Text("This list is not available in the app yet.", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text("Open it in the web portal for now.", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(vertical = 6.dp))
+                    Button(onClick = { openWeb("hr") }) { Text("Open on web") }
+                }
+            }
+            return@LazyColumn
+        }
+
+        if (isStaff) {
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HCard(if (c.loaded) c.results.size.toString() else "—", "Active Staff", "in filtered results", HBLUE, Modifier.weight(1f), null)
+                        HCard(
+                            if (c.loaded) c.retiring.size.toString() else "—", "Retiring within 1 Year",
+                            if (c.retiring.isNotEmpty()) "View list (" + c.retiring.size + ")" else "None due within 1 year", HAMBER, Modifier.weight(1f),
+                            if (c.retiring.isNotEmpty()) ({ c.panel = "retiring" }) else null,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HCard(if (c.loaded) c.noHead.size.toString() else "—", "Schools without a Head", "View schools", HRED, Modifier.weight(1f), if (c.loaded) ({ c.panel = "nohead" }) else null)
+                        HCard(if (c.loaded) c.headCount.toString() else "—", "Head Teachers", "in filtered results", HGREEN, Modifier.weight(1f), null)
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        HCard(c.awaitingCount?.toString() ?: "—", "Awaiting Posting", "Open on web", HRED, Modifier.weight(1f)) { openWeb("hr") }
+                        HCard(c.tdCount?.toString() ?: "—", "Temporary Adjustments", "Open on web", HBLUE, Modifier.weight(1f)) { openWeb("hr") }
+                    }
+                }
+            }
+        }
+
+        item { HrFilters(c) }
+
+        if (c.loading) {
+            item {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.width(18.dp).height(18.dp), strokeWidth = 2.dp)
+                    Text("  Loading HR Data…", fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+            }
+        } else if (!c.loaded) {
+            item { Text("Filters cleared. Click Apply Filter to load.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        } else if (c.results.isEmpty()) {
+            item { Text("No matching records found.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+        } else {
+            item {
+                Text(
+                    c.results.size.toString() + " Records Found" + (if (c.totalPages() > 1) " · Page " + c.page + " / " + c.totalPages() else ""),
+                    fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            for (r in c.pageRows()) {
+                item { HrRowCard(r) { c.detail = r } }
+            }
+            if (c.totalPages() > 1) {
+                item {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = { c.goPage(c.page - 1) }, enabled = c.page > 1) { Text("‹ Prev") }
+                        Text("Page " + c.page + " of " + c.totalPages(), fontSize = 13.sp)
+                        OutlinedButton(onClick = { c.goPage(c.page + 1) }, enabled = c.page < c.totalPages()) { Text("Next ›") }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HrFilters(c: HrController) {
+    HPanel {
+        if (c.schoolsStatus == "loading") {
+            Text("Loading school list…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else if (c.schoolsStatus == "error") {
+            Text(c.schoolsError, fontSize = 12.sp, color = HRED)
+            TextButton(onClick = { c.loadSchools() }) { Text("Retry") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HDrop("District", "All Districts", c.districts(), c.fDistrict, !c.lock.district, Modifier.weight(1f)) { c.pickDistrict(it) }
+            HDrop("Wing", "All Wings", c.wings(), c.fWing, !c.lock.wing, Modifier.weight(1f)) { c.pickWing(it) }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            HDrop("Tehsil", "All Tehsils", c.tehsils(), c.fTehsil, !c.lock.tehsil, Modifier.weight(1f)) { c.pickTehsil(it) }
+            HDrop("Markaz", "All Markazs", c.markazes(), c.fMarkaz, !c.lock.markaz, Modifier.weight(1f)) { c.fMarkaz = it }
+        }
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(
+            value = c.fEmis, onValueChange = { c.fEmis = it }, label = { Text("EMIS Code") }, placeholder = { Text("8-digit EMIS…") },
+            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        OutlinedTextField(
+            value = c.fKeyword, onValueChange = { c.fKeyword = it }, label = { Text("Keyword Search") }, placeholder = { Text("Name, P.No, subject…") },
+            singleLine = true, modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text("Show", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            for (n in listOf(10, 50, 100)) {
+                if (c.pageSize == n) Button(onClick = { c.changePageSize(n) }) { Text(n.toString(), fontSize = 12.sp) }
+                else OutlinedButton(onClick = { c.changePageSize(n) }) { Text(n.toString(), fontSize = 12.sp) }
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = { c.applyFilter() }, enabled = !c.loading, modifier = Modifier.weight(1f)) { Text("Apply Filter") }
+            OutlinedButton(onClick = { c.clear() }, modifier = Modifier.weight(1f)) { Text("Clear") }
+        }
+    }
+}
+
+@Composable
+private fun HrRowCard(r: HrStaff, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable { onClick() },
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            Text(r.f("name_of_teacher").ifEmpty { "—" }, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            val line = listOf(
+                if (r.f("personal_no").isNotEmpty()) "P.No " + r.f("personal_no") else "",
+                r.f("designation"),
+                if (r.f("bps").isNotEmpty()) "BPS " + r.f("bps") else "",
+            ).filter { it.isNotEmpty() }.joinToString(" · ")
+            if (line.isNotEmpty()) Text(line, fontSize = 12.sp)
+            val school = listOf(r.f("school_name"), if (r.f("school_emis_code").isNotEmpty()) "(" + r.f("school_emis_code") + ")" else "").filter { it.isNotEmpty() }.joinToString(" ")
+            if (school.isNotEmpty()) Text(school, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (r.f("markaz_name").isNotEmpty()) Text(r.f("markaz_name"), fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (r.f("working_as_head").lowercase() == "yes") Text("Working as Head", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = HGREEN)
+        }
+    }
+}
+
+@Composable
+private fun HrDetailDialog(r: HrStaff, onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().background(HBLUE).padding(14.dp)) {
+                    Text(r.f("name_of_teacher").ifEmpty { "View Details" }, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for ((col, header) in HrApi.COLUMNS) {
+                        val v = r.f(col)
+                        if (v.isEmpty()) continue
+                        item {
+                            Column {
+                                Text(header.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(v, fontSize = 14.sp)
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(12.dp)) {
+                    OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HrRetiringDialog(c: HrController, onClose: () -> Unit) {
+    val now = System.currentTimeMillis()
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().background(HAMBER).padding(14.dp)) {
+                    Text("Retiring within 1 Year", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        if (c.retiring.isEmpty()) Text("No staff retiring within the next 12 months in the current filter.", fontSize = 13.sp)
+                        else Text(c.retiring.size.toString() + " staff member(s) in current filter are retiring within the next 12 months. Red = within 90 days.", fontSize = 12.sp)
+                    }
+                    for ((r, date) in c.retiring) {
+                        val days = Math.ceil((date.timeInMillis - now) / 86400000.0).toInt()
+                        val urgent = days <= 90
+                        item {
+                            Column {
+                                Text(r.f("name_of_teacher"), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("P.No " + r.f("personal_no") + " · " + r.f("designation"), fontSize = 12.sp)
+                                Text("EMIS " + r.f("school_emis_code") + " · " + r.f("markaz_name"), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(
+                                    r.f("date_of_retirement") + " · " + days + " days", fontSize = 12.sp,
+                                    fontWeight = if (urgent) FontWeight.Bold else FontWeight.Normal, color = if (urgent) HRED else MaterialTheme.colorScheme.onSurface,
+                                )
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(12.dp)) {
+                    OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HrNoHeadDialog(c: HrController, onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().background(HRED).padding(14.dp)) {
+                    Text("Schools without a Head", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    item {
+                        if (c.noHead.isEmpty()) Text("All schools in the current filter have an active Head Teacher assigned.", fontSize = 13.sp)
+                        else Text(c.noHead.size.toString() + " school(s) in the current filter have no staff with Working as Head = Yes.", fontSize = 12.sp)
+                    }
+                    for (s in c.noHead) {
+                        item {
+                            Column {
+                                Text("EMIS " + s.e + (if (s.s.isNotEmpty()) " · " + s.s else ""), fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text(listOf(s.d, s.w, s.t, s.m).filter { it.isNotEmpty() }.joinToString(" · "), fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(12.dp)) {
+                    OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HCard(value: String, label: String, sub: String, color: Color, modifier: Modifier, onClick: (() -> Unit)?) {
+    val m = if (onClick != null) modifier.clickable { onClick() } else modifier
+    Card(
+        modifier = m,
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(Modifier.padding(10.dp)) {
+            Text(value, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = color)
+            Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+            Text(sub, fontSize = 11.sp, color = if (onClick != null) color else MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun HPanel(content: @Composable () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(Modifier.padding(14.dp)) { content() }
+    }
+}
+
+@Composable
+private fun HDrop(label: String, placeholder: String, values: List<String>, selected: String, enabled: Boolean, modifier: Modifier, onPick: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    Column(modifier) {
+        Text(label, fontSize = 11.sp, fontWeight = FontWeight.Medium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(bottom = 2.dp))
+        Box {
+            OutlinedButton(
+                onClick = { open = true },
+                enabled = enabled,
+                shape = RoundedCornerShape(6.dp),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                contentPadding = PaddingValues(horizontal = 10.dp),
+                modifier = Modifier.fillMaxWidth().height(40.dp),
+            ) {
+                Text(if (selected.isEmpty()) placeholder else selected, fontSize = 13.sp, maxLines = 1, modifier = Modifier.weight(1f))
+                Text("▾", fontSize = 12.sp)
+            }
+            DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                DropdownMenuItem(text = { Text(placeholder) }, onClick = { open = false; onPick("") })
+                for (v in values) {
+                    DropdownMenuItem(text = { Text(v) }, onClick = { open = false; onPick(v) })
+                }
+            }
+        }
+    }
+}
