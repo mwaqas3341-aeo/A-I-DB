@@ -44,6 +44,15 @@
     return { headers: order.map(k => seen.get(k)), rows };
   }
 
+  // Ask the user which columns (by name) they want; returns { headers, rows } with only those, or null if cancelled.
+  async function pickColumns(headers, rows, storageKey) {
+    if (!root.ColumnPicker) return { headers, rows };
+    const cols = await root.ColumnPicker.choose({ title: 'Select columns to download', columns: headers, storageKey });
+    if (!cols) return null;
+    const idx = cols.map(c => headers.indexOf(c));
+    return { headers: cols, rows: rows.map(r => idx.map(i => r[i])) };
+  }
+
   function sheetName(label, used) {
     let n = label.replace(/[\\/?*\[\]:]/g, ' ').slice(0, 31) || 'Sheet';
     let k = 1; while (used.has(n.toLowerCase())) n = n.slice(0, 28) + '_' + (++k);
@@ -90,6 +99,16 @@
             </div>
             <div id="seList" style="display:flex;flex-direction:column;gap:8px"></div>
             <div style="margin-top:10px"><a href="#" id="seAll" style="font-size:.78rem">Select all</a> · <a href="#" id="seNone" style="font-size:.78rem">Clear</a></div>
+            <div id="seBundleBox" style="display:none;margin-top:16px;padding:12px;border:1px dashed var(--b0);border-radius:8px">
+              <div style="font-weight:700;margin-bottom:4px"><i class="bi bi-file-earmark-pdf"></i> <span id="seBundleTitle">Pictures / documents as one PDF</span></div>
+              <div style="font-size:.76rem;color:var(--t2);margin-bottom:8px">Each ticked type is downloaded as its <b>own separate PDF</b>, combining every school in your jurisdiction (school name and ID printed above every picture).</div>
+              <div id="seBundleTypes" style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px"></div>
+              <div style="display:flex;gap:16px;flex-wrap:wrap;font-size:.82rem;margin-bottom:10px">
+                <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="radio" name="seBundleScope" value="filtered"> Current filtered view</label>
+                <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin:0"><input type="radio" name="seBundleScope" value="all" checked> All schools in my jurisdiction</label>
+              </div>
+              <button class="btn-save" id="seBundleGo" type="button"><i class="bi bi-file-earmark-pdf"></i> Download PDF</button>
+            </div>
           </div>
           <div class="modal-ftr" style="gap:8px;flex-wrap:wrap">
             <button class="btn-cancel" data-bs-dismiss="modal">Cancel</button>
@@ -144,14 +163,51 @@
     const fBtn = el.querySelector('#seFiltered');
     if (opts.filtered && opts.filtered.rows && opts.filtered.rows.length) {
       fBtn.style.display = '';
-      fBtn.onclick = () => {
+      fBtn.onclick = async () => {
         const f = opts.filtered, catFn = f.perRow ? (r => /academy/i.test(String(r['School Category'] || '')) ? 'Private Academy' : 'Private School') : (() => f.category);
         const out = addCategory(f.headers, f.rows, catFn);
         const rows2d = out.rows.map(r => out.headers.map(h => r[h] !== undefined ? r[h] : ''));
-        writeWorkbook([{ label: f.name || f.category, headers: out.headers, rows: rows2d }], (f.name || f.category) + '_filtered');
+        const sel = await pickColumns(out.headers, rows2d, 'school-export:' + (f.category || 'list'));
+        if (!sel) return;                                   // user cancelled the column picker
+        writeWorkbook([{ label: f.name || f.category, headers: sel.headers, rows: sel.rows }], (f.name || f.category) + '_filtered');
         bootstrap.Modal.getInstance(el).hide();
       };
     } else fBtn.style.display = 'none';
+
+    // ── Combined-PDF downloads (certificates / Fard Malikiat) — only when the caller passes opts.bundle ──
+    const bBox = el.querySelector('#seBundleBox');
+    if (opts.bundle && root.CertBundle) {
+      const kind = opts.bundle.kind, types = root.CertBundle.TYPES[kind] || [];
+      el.querySelector('#seBundleTitle').textContent = kind === 'private'
+        ? 'Certificates as one PDF (E-License · Health & Hygiene · Building Fitness)'
+        : 'Fard Malikiat records & attached pictures as one PDF';
+      el.querySelector('#seBundleTypes').innerHTML = types.map(t =>
+        `<label style="display:flex;align-items:center;gap:8px;cursor:pointer;margin:0"><input type="checkbox" value="${esc(t.key)}" checked style="width:16px;height:16px"> ${esc(t.label)}</label>`).join('');
+      const hasFiltered = !!(opts.bundle.filtered && opts.bundle.filtered.rows && opts.bundle.filtered.rows.length);
+      const radios = [...el.querySelectorAll('input[name="seBundleScope"]')];
+      radios.forEach(r => { r.checked = (r.value === 'all'); });   // default: everything in the user's jurisdiction
+      radios.find(r => r.value === 'filtered').disabled = !hasFiltered;
+      const bGo = el.querySelector('#seBundleGo');
+      const bLabel = '<i class="bi bi-file-earmark-pdf"></i> Download PDF';
+      bGo.disabled = false; bGo.innerHTML = bLabel;
+      bGo.onclick = async () => {
+        const certKeys = [...el.querySelectorAll('#seBundleTypes input:checked')].map(i => i.value);
+        if (!certKeys.length) { toast('Tick at least one document type.', false); return; }
+        const scope = (radios.find(r => r.checked) || {}).value || 'all';
+        const mineBox = el.querySelector('#seMine');
+        bGo.disabled = true; bGo.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Preparing…';
+        try {
+          await root.CertBundle.run({
+            kind, certKeys, scope, filtered: opts.bundle.filtered,
+            user: (typeof currentUser !== 'undefined') ? currentUser : null,
+            myJurisdictionOnly: !!(mineBox && mineBox.checked && !mineBox.disabled),
+            onProgress: m => { bGo.innerHTML = '<span class="spinner-border spinner-border-sm"></span> ' + esc(m); },
+          });
+        } catch (e) { toast('PDF download failed: ' + (e && e.message || e), false); }
+        bGo.disabled = false; bGo.innerHTML = bLabel;
+      };
+      bBox.style.display = '';
+    } else { bBox.style.display = 'none'; }
 
     const go = el.querySelector('#seGo');
     go.disabled = false;
@@ -161,7 +217,7 @@
       if (!keys.length) { toast('Select at least one school list.', false); return; }
       go.disabled = true; go.innerHTML = '<span class="spinner-border spinner-border-sm"></span> Preparing…';
       google.script.run
-        .withSuccessHandler(res => {
+        .withSuccessHandler(async res => {
           go.disabled = false; go.innerHTML = '<i class="bi bi-download"></i> Download';
           if (!res || !res.success) { toast('Export failed: ' + (res && res.message || 'unknown error'), false); return; }
           const sheets = (res.sheets || []).filter(s => s.rows.length);
@@ -169,9 +225,11 @@
           if (!sheets.length) { toast('No schools found in the selected list(s).', false); return; }
           const day = new Date().toISOString().slice(0, 10);
           const merged = mergeSheets(sheets);          // ONE sheet — the Category column tells the lists apart
-          writeWorkbook([{ label: 'School List', headers: merged.headers, rows: merged.rows }],
+          const sel = await pickColumns(merged.headers, merged.rows, 'school-export:' + keys.slice().sort().join('+'));
+          if (!sel) return;                                 // user cancelled the column picker
+          writeWorkbook([{ label: 'School List', headers: sel.headers, rows: sel.rows }],
                         (sheets.length === 1 ? sheets[0].label : 'School_List') + '_' + day);
-          toast(merged.rows.length + ' school(s) exported.', true);
+          toast(merged.rows.length + ' school(s) exported (' + sel.headers.length + ' column(s)).', true);
           if (empty.length) toast('No schools in: ' + empty.join(', '), false);
           bootstrap.Modal.getInstance(el).hide();
         })

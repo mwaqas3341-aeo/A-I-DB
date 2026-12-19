@@ -863,10 +863,17 @@ function _renderEmisMismatchModal(rows) {
   modal.style.display = 'flex';
 }
 
+// Lets the user choose which columns (by name) go into a staff download.
+// Resolves with the chosen column names (original order), or null if cancelled.
+async function _hrPickColumns(allCols, storageKey, title) {
+  if (!window.ColumnPicker) return allCols;
+  return await window.ColumnPicker.choose({ title: title, columns: allCols, storageKey: storageKey });
+}
+
 // ──────────────────────────────────────────────────────────────────
 //  DOWNLOAD HEAD TEACHERS (UPDATED – base64 Excel, no Drive file)
 // ──────────────────────────────────────────────────────────────────
-function downloadHeadTeachers() {
+async function downloadHeadTeachers() {
   // Use the currently filtered results (respects all active filters)
   const headTeachers = hrFilteredResults.filter(r =>
     (r['WORKING AS HEAD'] || '').toString().trim().toLowerCase() === 'yes'
@@ -878,9 +885,13 @@ function downloadHeadTeachers() {
   }
 
   // Export ALL columns that are present in the current sheet headers
-  const exportCols = hrCurrentHeaders.length > 0
+  const allCols = hrCurrentHeaders.length > 0
     ? hrCurrentHeaders
     : Object.values(SF_MAP); // fallback if headers not yet populated
+
+  // Let the user pick which columns they want in the Head Teachers list
+  const exportCols = await _hrPickColumns(allCols, 'hr-head-teachers', 'Head Teachers list — select columns');
+  if (!exportCols) return;                       // cancelled
 
   const userPayload = typeof currentUser !== 'undefined' ? currentUser : { name: 'Admin' };
   const cleanRows   = headTeachers.map(r => {
@@ -930,7 +941,7 @@ function downloadHeadTeachers() {
 // ──────────────────────────────────────────────────────────────────
 //  NEW: DOWNLOAD ACTIVE STAFF (filtered, all columns)
 // ──────────────────────────────────────────────────────────────────
-function downloadActiveStaff() {
+async function downloadActiveStaff() {
   // Use the currently filtered results (respects all active filters)
   const rows = hrFilteredResults;
 
@@ -942,8 +953,12 @@ function downloadActiveStaff() {
   // Export ALL columns that are present in the current sheet headers,
   // plus a Remarks column for Temporary Duty annotations (added even
   // if the on-screen grid doesn't normally show one).
-  const exportCols = (hrCurrentHeaders.length > 0 ? hrCurrentHeaders.slice() : Object.values(SF_MAP));
-  if (!exportCols.includes('REMARKS')) exportCols.push('REMARKS');
+  const allCols = (hrCurrentHeaders.length > 0 ? hrCurrentHeaders.slice() : Object.values(SF_MAP));
+  if (!allCols.includes('REMARKS')) allCols.push('REMARKS');
+
+  // Let the user pick which columns they want in the Staff Statement
+  const exportCols = await _hrPickColumns(allCols, 'hr-staff-statement', 'Staff Statement — select columns');
+  if (!exportCols) return;                       // cancelled
 
   const pnoCol = 'PERSONAL NO.';
   const emisCol = 'SCHOOL EMIS CODE';

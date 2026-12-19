@@ -1276,7 +1276,8 @@ function exportPrivateView() {
       preselect: ['PRIVATE_SCHOOL', 'PRIVATE_ACADEMY'],
       filtered: (target0.length > 0 && privHeaders.length > 0)
         ? { headers: privHeaders, rows: target0, name: (currentPrivSheet || 'Private'), category: 'Private', perRow: true }
-        : null
+        : null,
+      bundle: { kind: 'private', filtered: (target0.length > 0 && privHeaders.length > 0) ? { headers: privHeaders, rows: target0 } : null }
     });
     return;
   }

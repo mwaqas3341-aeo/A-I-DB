@@ -815,6 +815,10 @@ function exportPubView() {
       preselect: [key],
       filtered: (pubFilteredCache.length > 0 && pubHeaders.length > 0)
         ? { headers: pubHeaders, rows: pubFilteredCache, name: (currentPubSheet || 'Public'), category: PUB_CATEGORY_NAME[key] }
+        : null,
+      // Fard Malikiat exists for SED / Outsourced public schools only (PEF & PIEMA have no such records)
+      bundle: (key === 'SED' || key === 'OUTSOURCED')
+        ? { kind: 'public', filtered: (pubFilteredCache.length > 0 && pubHeaders.length > 0) ? { headers: pubHeaders, rows: pubFilteredCache } : null }
         : null
     });
     return;
