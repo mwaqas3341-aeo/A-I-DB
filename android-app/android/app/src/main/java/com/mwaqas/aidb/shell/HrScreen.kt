@@ -21,6 +21,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -49,10 +50,15 @@ import androidx.compose.ui.window.DialogProperties
 import com.mwaqas.aidb.shell.auth.AuthRepository
 import com.mwaqas.aidb.shell.auth.UserProfile
 import com.mwaqas.aidb.shell.data.HrApi
+import com.mwaqas.aidb.shell.data.HrExport
+import com.mwaqas.aidb.shell.data.HrExtras
 import com.mwaqas.aidb.shell.data.HrSchool
 import com.mwaqas.aidb.shell.data.HrSheet
 import com.mwaqas.aidb.shell.data.HrStaff
+import com.mwaqas.aidb.shell.data.SchoolsExport
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
@@ -66,6 +72,7 @@ private val HGREEN = Color(0xFF059669)
  * summary cards, record list and View Details. Staff tables are read through the hr-gateway edge function like the web.
  */
 private class HrController(
+    private val app: Application,
     private val scope: CoroutineScope,
     private val repo: AuthRepository,
     private val user: UserProfile,
@@ -250,6 +257,158 @@ private class HrController(
         page = 1
     }
 
+    // ---- downloads: Staff Statement and Head Teachers List (the web saves these as Export_<date>.csv) ----
+    var downloading by mutableStateOf(false)
+    var pickerOpen by mutableStateOf(false)
+    var pickerTitle by mutableStateOf("")
+    var pickerKind by mutableStateOf("")
+    var pickerColumns by mutableStateOf<List<String>>(emptyList())
+    var pickerChecked by mutableStateOf<Set<String>>(emptySet())
+    var pickerQuery by mutableStateOf("")
+
+    private fun prefs() = app.getSharedPreferences("colpick", android.content.Context.MODE_PRIVATE)
+    private fun storageKey(kind: String) = if (kind == "staff") "hr-staff-statement" else "hr-head-teachers"
+
+    /** Column picker: every column starts ticked, except that the last choice for this list is remembered. */
+    private fun openPicker(kind: String, title: String, columns: List<String>) {
+        val cols = columns.distinct()
+        val saved: Pair<Set<String>, Set<String>>? = try {
+            val raw = prefs().getString(storageKey(kind) + ":v2", null)
+            if (raw == null) {
+                null
+            } else {
+                val o = org.json.JSONObject(raw)
+                val pa = o.getJSONArray("picked")
+                val ka = o.getJSONArray("known")
+                val ps = HashSet<String>()
+                for (i in 0 until pa.length()) ps.add(pa.getString(i))
+                val ks = HashSet<String>()
+                for (i in 0 until ka.length()) ks.add(ka.getString(i))
+                Pair(ps, ks)
+            }
+        } catch (e: Exception) {
+            null
+        }
+        pickerKind = kind
+        pickerTitle = title
+        pickerColumns = cols
+        pickerChecked = cols.filter { c -> saved == null || c !in saved.second || c in saved.first }.toSet()
+        pickerQuery = ""
+        pickerOpen = true
+    }
+
+    fun startStaffDownload() {
+        if (downloading) return
+        if (results.isEmpty()) {
+            toast(null, "No active staff records in the current filter.")
+            return
+        }
+        openPicker("staff", "Staff Statement — select columns", HrApi.COLUMNS.map { it.second } + "REMARKS")
+    }
+
+    fun startHeadDownload() {
+        if (downloading) return
+        if (results.none { it.f("working_as_head").trim().lowercase() == "yes" }) {
+            toast(null, "No Head Teachers (Working as Head = Yes) found in the current filter.")
+            return
+        }
+        openPicker("head", "Head Teachers list — select columns", HrApi.COLUMNS.map { it.second })
+    }
+
+    fun togglePick(col: String) {
+        pickerChecked = if (col in pickerChecked) pickerChecked - col else pickerChecked + col
+    }
+
+    fun pickVisible(on: Boolean) {
+        val q = pickerQuery.trim().lowercase()
+        val vis = pickerColumns.filter { q.isEmpty() || it.lowercase().contains(q) }
+        pickerChecked = if (on) pickerChecked + vis else pickerChecked - vis.toSet()
+    }
+
+    fun cancelPicker() {
+        pickerOpen = false
+    }
+
+    fun confirmPicker() {
+        val cols = pickerColumns.filter { it in pickerChecked }
+        if (cols.isEmpty()) {
+            toast(null, "Select at least one column.")
+            return
+        }
+        try {
+            val o = org.json.JSONObject()
+            o.put("picked", org.json.JSONArray(cols))
+            o.put("known", org.json.JSONArray(pickerColumns))
+            prefs().edit().putString(storageKey(pickerKind) + ":v2", o.toString()).apply()
+        } catch (e: Exception) {
+        }
+        val kind = pickerKind
+        pickerOpen = false
+        if (kind == "staff") runStaffDownload(cols) else runHeadDownload(cols)
+    }
+
+    private fun utcDate(): String {
+        val f = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        f.timeZone = java.util.TimeZone.getTimeZone("UTC")
+        return f.format(java.util.Date())
+    }
+
+    private suspend fun saveCsv(rows: List<Map<String, String>>, cols: List<String>) {
+        val text = HrExport.csv(rows, cols)
+        val name = "Export_" + utcDate() + ".csv"
+        withContext(Dispatchers.IO) { SchoolsExport.saveToDownloads(app, name, "text/csv", text.toByteArray(Charsets.UTF_8)) }
+        toast("List downloaded (" + rows.size + " records, " + cols.size + " columns). " + name + " saved to Downloads.", null)
+    }
+
+    private fun runStaffDownload(cols: List<String>) {
+        downloading = true
+        val base = results.map { HrApi.exportRow(it) }
+        scope.launch {
+            try {
+                toast("Preparing Staff Statement (including vacant seats and Temporary Duty)…", null)
+                var rows: List<Map<String, String>> = base
+                try {
+                    val emisList = base.map { it["SCHOOL EMIS CODE"] ?: "" }.filter { it.isNotEmpty() }.distinct()
+                    val x = HrApi.staffExtras(emisList, token())
+                    var patched: List<Map<String, String>> = base
+                    if (x.remarksPatch.isNotEmpty()) {
+                        patched = base.map { r ->
+                            val remark = x.remarksPatch[r[HrExtras.PERSONAL_NO] ?: ""]
+                            if (!remark.isNullOrEmpty()) {
+                                val m = LinkedHashMap(r)
+                                m[HrExtras.REMARKS] = listOf(r[HrExtras.REMARKS] ?: "", remark).filter { it.isNotEmpty() }.joinToString(" | ")
+                                m
+                            } else {
+                                r
+                            }
+                        }
+                    }
+                    rows = (patched + x.vacantRows).sortedWith(HrExport.ROW_ORDER)
+                } catch (e: Exception) {
+                    if (e is kotlinx.coroutines.CancellationException) throw e
+                    // like the web: if the extras cannot load, still deliver the normal Staff Statement
+                }
+                saveCsv(rows, cols)
+            } catch (e: Exception) {
+                fail(e)
+            }
+            downloading = false
+        }
+    }
+
+    private fun runHeadDownload(cols: List<String>) {
+        downloading = true
+        val rows = results.filter { it.f("working_as_head").trim().lowercase() == "yes" }.map { HrApi.exportRow(it) }
+        scope.launch {
+            try {
+                saveCsv(rows, cols)
+            } catch (e: Exception) {
+                fail(e)
+            }
+            downloading = false
+        }
+    }
+
     init {
         loadSchools()
         loadCounts()
@@ -262,7 +421,7 @@ fun HrScreen(user: UserProfile, openWeb: (String?) -> Unit) {
     val scope = rememberCoroutineScope()
     val app = ctx.applicationContext as Application
     var note by remember { mutableStateOf<Pair<String?, String?>>(Pair(null, null)) }
-    val c = remember { HrController(scope, AuthRepository.get(app), user) { m, e -> note = Pair(m, e) } }
+    val c = remember { HrController(app, scope, AuthRepository.get(app), user) { m, e -> note = Pair(m, e) } }
 
     Column(Modifier.fillMaxSize()) {
         val noteText = note.second ?: note.first
@@ -279,6 +438,7 @@ fun HrScreen(user: UserProfile, openWeb: (String?) -> Unit) {
     if (d != null) HrDetailDialog(d) { c.detail = null }
     if (c.panel == "retiring") HrRetiringDialog(c) { c.panel = "" }
     if (c.panel == "nohead") HrNoHeadDialog(c) { c.panel = "" }
+    if (c.pickerOpen) HrPickerDialog(c)
 }
 
 @Composable
@@ -333,7 +493,7 @@ private fun HrBody(c: HrController, openWeb: (String?) -> Unit) {
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         HCard(if (c.loaded) c.noHead.size.toString() else "—", "Schools without a Head", "View schools", HRED, Modifier.weight(1f), if (c.loaded) ({ c.panel = "nohead" }) else null)
-                        HCard(if (c.loaded) c.headCount.toString() else "—", "Head Teachers", "in filtered results", HGREEN, Modifier.weight(1f), null)
+                        HCard(if (c.loaded) c.headCount.toString() else "—", "Head Teachers", "Click to download (filtered)", HGREEN, Modifier.weight(1f), if (c.loaded) ({ c.startHeadDownload() }) else null)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         HCard(c.awaitingCount?.toString() ?: "—", "Awaiting Posting", "Open on web", HRED, Modifier.weight(1f)) { openWeb("hr") }
@@ -344,6 +504,16 @@ private fun HrBody(c: HrController, openWeb: (String?) -> Unit) {
         }
 
         item { HrFilters(c) }
+
+        if (isStaff) {
+            item {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Button(onClick = { c.startStaffDownload() }, enabled = c.loaded && !c.downloading) { Text("Staff Statement", fontSize = 12.sp) }
+                    Button(onClick = { c.startHeadDownload() }, enabled = c.loaded && !c.downloading) { Text("Head Teachers List", fontSize = 12.sp) }
+                    if (c.downloading) CircularProgressIndicator(Modifier.width(18.dp).height(18.dp), strokeWidth = 2.dp)
+                }
+            }
+        }
 
         if (c.loading) {
             item {
@@ -593,6 +763,47 @@ private fun HDrop(label: String, placeholder: String, values: List<String>, sele
                 DropdownMenuItem(text = { Text(placeholder) }, onClick = { open = false; onPick("") })
                 for (v in values) {
                     DropdownMenuItem(text = { Text(v) }, onClick = { open = false; onPick(v) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HrPickerDialog(c: HrController) {
+    val q = c.pickerQuery.trim().lowercase()
+    val visible = c.pickerColumns.filter { q.isEmpty() || it.lowercase().contains(q) }
+    Dialog(onDismissRequest = { c.cancelPicker() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().background(HBLUE).padding(14.dp)) {
+                    Text(c.pickerTitle, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+                Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+                    OutlinedTextField(
+                        value = c.pickerQuery, onValueChange = { c.pickerQuery = it }, placeholder = { Text("Search column name…") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        TextButton(onClick = { c.pickVisible(true) }) { Text("Select all") }
+                        TextButton(onClick = { c.pickVisible(false) }) { Text("Clear") }
+                        Spacer(Modifier.weight(1f))
+                        Text(c.pickerChecked.size.toString() + " of " + c.pickerColumns.size + " selected", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 14.dp)) {
+                    for (col in visible) {
+                        item {
+                            Row(Modifier.fillMaxWidth().clickable { c.togglePick(col) }.padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked = col in c.pickerChecked, onCheckedChange = { c.togglePick(col) })
+                                Text(col, fontSize = 14.sp)
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { c.cancelPicker() }, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                    Button(onClick = { c.confirmPicker() }, modifier = Modifier.weight(1f)) { Text("Download") }
                 }
             }
         }

@@ -183,6 +183,114 @@ object HrApi {
         return HrLock(true, true, true, true)
     }
 
+    /** The row as the web holds it: display header to value, in the Staff sheet's column order. */
+    fun exportRow(r: HrStaff): Map<String, String> {
+        val m = LinkedHashMap<String, String>()
+        for ((col, header) in COLUMNS) m[header] = r.f(col)
+        return m
+    }
+
+    private val PLAIN_DECIMAL = Regex("^-?\\d+\\.0+$")
+
+    private fun JSONObject.numText(name: String): String {
+        val t = text(name)
+        return if (PLAIN_DECIMAL.matches(t)) t.substringBefore('.') else t
+    }
+
+    private fun lite(o: JSONObject, emisCol: String): HrStaffLite =
+        HrStaffLite(o.text("personal_no"), o.text("name_of_teacher"), o.text("designation"), o.text("bps"), o.text("subject"), o.text(emisCol))
+
+    /**
+     * Vacant-seat rows and Temporary Duty remarks for the Staff Statement download (web: getStaffStatementExtras).
+     * All reads go through hr-gateway except the school names, which come from the public / private school tables.
+     */
+    suspend fun staffExtras(emisListIn: List<String>, token: String): HrExtrasResult {
+        val emisList = emisListIn.filter { it.isNotEmpty() }.distinct()
+        if (emisList.isEmpty()) return HrExtrasResult(emptyList(), emptyMap())
+        val emisSet = emisList.toSet()
+
+        val sa = gatewaySelect(
+            "sne_subject_sanctioned",
+            "emis, school_name, district, wing, tehsil, markaz_name, category, designation, grade, subject_label, sanctioned_count, abolished_count, filled_count, remarks",
+            JSONObject().put("emis", JSONObject().put("in", JSONArray(emisList))), null, token,
+        )
+        val seats = ArrayList<HrSeat>()
+        for (i in 0 until sa.length()) {
+            val o = sa.getJSONObject(i)
+            seats.add(
+                HrSeat(
+                    o.text("emis"), o.text("school_name"), o.text("district"), o.text("wing"), o.text("tehsil"), o.text("markaz_name"),
+                    o.text("category"), o.text("designation"), o.numText("grade"), o.text("subject_label"),
+                    o.optInt("sanctioned_count", 0), o.optInt("abolished_count", 0), o.optInt("filled_count", 0), o.text("remarks"),
+                ),
+            )
+        }
+
+        val ta = gatewaySelect(
+            "staff_temporary_duty", "personal_no, original_school_emis, temporary_school_emis, temporary_school_name, order_number",
+            JSONObject().put("status", "active"), null, token,
+        )
+        val tds = ArrayList<HrTd>()
+        for (i in 0 until ta.length()) {
+            val o = ta.getJSONObject(i)
+            val td = HrTd(o.text("personal_no"), o.text("original_school_emis"), o.text("temporary_school_emis"), o.text("temporary_school_name"), o.text("order_number"))
+            if (td.originalEmis in emisSet || td.tempEmis in emisSet) tds.add(td)
+        }
+        if (tds.isEmpty()) return HrExtras.build(emisList, seats, tds, emptyMap(), emptyList(), emptyMap())
+
+        val pnos = tds.map { it.personalNo }.filter { it.isNotEmpty() }.distinct()
+        val ra = gatewaySelect("staff", "*", JSONObject().put("personal_no", JSONObject().put("in", JSONArray(pnos))), null, token)
+        val byPno = LinkedHashMap<String, HrStaffLite>()
+        for (i in 0 until ra.length()) {
+            val l = lite(ra.getJSONObject(i), "school_emis_code")
+            byPno[l.personalNo] = l
+        }
+        val da = gatewaySelect(
+            "staff", "personal_no, name_of_teacher, designation, bps, subject, school_emis_code, district, wing, tehsil, markaz_name",
+            JSONObject().put("school_emis_code", JSONObject().put("in", JSONArray(emisList))).put("status", "active"), null, token,
+        )
+        val dest = ArrayList<HrStaffLite>()
+        for (i in 0 until da.length()) dest.add(lite(da.getJSONObject(i), "school_emis_code"))
+
+        val touched = LinkedHashSet<String>()
+        for (t in tds) {
+            if (t.originalEmis.isNotEmpty()) touched.add(t.originalEmis)
+            if (t.tempEmis.isNotEmpty()) touched.add(t.tempEmis)
+        }
+        val meta = LinkedHashMap<String, HrSchoolMeta>()
+        for (chunk in touched.toList().chunked(100)) {
+            val inList = chunk.joinToString(",") { DashboardApi.enc(it) }
+            try {
+                val r = AuthApi.get("public_schools?select=emis,school_name,markaz_name,tehsil,wing&emis=in.($inList)", token)
+                if (r.code in 200..299) {
+                    val a = JSONArray(r.body)
+                    for (i in 0 until a.length()) {
+                        val o = a.getJSONObject(i)
+                        meta[o.text("emis")] = HrSchoolMeta(o.text("school_name"), o.text("markaz_name"), o.text("tehsil"), o.text("wing"))
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            }
+        }
+        for (chunk in touched.toList().chunked(100)) {
+            val inList = chunk.joinToString(",") { DashboardApi.enc(it) }
+            try {
+                val r = AuthApi.get("private_schools?select=emis,school_name,markaz_name,tehsil&emis=in.($inList)", token)
+                if (r.code in 200..299) {
+                    val a = JSONArray(r.body)
+                    for (i in 0 until a.length()) {
+                        val o = a.getJSONObject(i)
+                        meta[o.text("emis")] = HrSchoolMeta(o.text("school_name"), o.text("markaz_name"), o.text("tehsil"), "")
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            }
+        }
+        return HrExtras.build(emisList, seats, tds, byPno, dest, meta)
+    }
+
     private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
     private val DMY = Regex("^(\\d{1,2})-([A-Za-z]{3})-(\\d{4})$")
     private val YMD = Regex("^(\\d{4})-(\\d{2})-(\\d{2})")
