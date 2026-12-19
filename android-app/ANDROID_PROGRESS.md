@@ -32,6 +32,8 @@ Android change.**
 - **Testing without a phone**: the headless page is run in Chromium/Playwright; Excel files are opened with openpyxl; Kotlin is checked by bracket balance and by the GitHub Actions build result (Kotlin cannot be compiled outside Actions).
 - **Parity method**: read the web module's `index.html` markup and `js/*.js`, copy labels/messages exactly, port rules, then compare outputs side by side on a phone.
 
+- **Kotlin naming rule**: in a class with `var x`, do not declare `fun setX(...)` (and for `val x`, no `fun getX()`); the compiler rejects it as a JVM signature clash. Name such functions `pickX`/`chooseX`.
+
 ### Decisions taken
 - Unconverted modules open the web portal straight away; the app waits ~10 minutes for the web sign-in before applying the requested route.
 - No features are added that the web does not have (e.g. no Excel export on Inspection Allowance bill history).
@@ -88,6 +90,7 @@ Native: read-only ☐   writes ☐   downloads ☐   uploads ☐   tested on pho
 ```
 
 ## 6. Change log (newest first)
+- 19 Dec 2026 — Build fix: runs 23–26 failed with "Platform declaration clash" (a `var tehsil` and a `fun setTehsil` in the same class share one JVM name). Renamed the functions (pickTehsil, pickWing, pickYearValue, pickArchiveType). Rule: never name a function `setX`/`getX` when the class has a property `x`.
 - 18 Dec 2026 — Fund Records native (read, edits, workbook and archive downloads, templates). Adds OkHttp (PATCH requests) and binary downloads.
 - 17 Dec 2026 — Inspection Allowance AEO Bills & Performance tab (all web actions; bill and certificate PDFs through the hidden web page with the target AEO's profile).
 - 17 Dec 2026 — Inspection Allowance Prepare Budget tab (letter PDF from the web's budget-preparation.js via bill-render.html `bpNative`; emailing through the `send-budget-pdf` edge function with the user's token).

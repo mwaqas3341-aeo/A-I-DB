@@ -387,7 +387,7 @@ private class FundController(
     }
 
     // ---- archives ----
-    fun setArcType(t: String) {
+    fun pickArchiveType(t: String) {
         arcType = t
         loadArchives()
     }
@@ -747,8 +747,8 @@ private fun ArchivesView(c: FundController, ctx: Context) {
             TextButton(onClick = { c.back() }) { Text("‹ Back to FUND Menu") }
             Text("Annual Archives", fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Color(0xFF7C3AED))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 8.dp)) {
-                if (c.arcType == "NSB") Button(onClick = { c.setArcType("NSB") }) { Text("NSB") } else OutlinedButton(onClick = { c.setArcType("NSB") }) { Text("NSB") }
-                if (c.arcType == "FTF") Button(onClick = { c.setArcType("FTF") }) { Text("FTF") } else OutlinedButton(onClick = { c.setArcType("FTF") }) { Text("FTF") }
+                if (c.arcType == "NSB") Button(onClick = { c.pickArchiveType("NSB") }) { Text("NSB") } else OutlinedButton(onClick = { c.pickArchiveType("NSB") }) { Text("NSB") }
+                if (c.arcType == "FTF") Button(onClick = { c.pickArchiveType("FTF") }) { Text("FTF") } else OutlinedButton(onClick = { c.pickArchiveType("FTF") }) { Text("FTF") }
             }
         }
         if (c.arcLoading) item { Text("Loading…", fontSize = 13.sp) }

@@ -143,18 +143,18 @@ private class BudgetController(
 
     fun stop() = engine.stop()
 
-    fun setTehsil(t: String) {
+    fun pickTehsil(t: String) {
         tehsil = t
         wing = wings().firstOrNull() ?: ""
         loadRoster()
     }
 
-    fun setWing(w: String) {
+    fun pickWing(w: String) {
         wing = w
         loadRoster()
     }
 
-    fun setYear(y: Int) {
+    fun pickYearValue(y: Int) {
         year = y
         loadRoster()
     }
@@ -444,17 +444,17 @@ fun BudgetPrepTab(user: UserProfile, rate: Double, vm: InspectionViewModel, acti
             BPanel {
                 BLabel("Tehsil")
                 if (ctl.tehsils.isEmpty()) Text("No tehsil assigned", fontSize = 13.sp)
-                else BDrop(ctl.tehsils, ctl.tehsils.indexOf(ctl.tehsil).coerceAtLeast(0), Modifier.fillMaxWidth()) { ctl.setTehsil(ctl.tehsils[it]) }
+                else BDrop(ctl.tehsils, ctl.tehsils.indexOf(ctl.tehsil).coerceAtLeast(0), Modifier.fillMaxWidth()) { ctl.pickTehsil(ctl.tehsils[it]) }
                 Spacer(Modifier.height(8.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Column(Modifier.weight(1f)) {
                         BLabel("Wing")
                         val w = ctl.wings()
-                        BDrop(if (w.isEmpty()) listOf("—") else w, w.indexOf(ctl.wing).coerceAtLeast(0), Modifier.fillMaxWidth()) { if (w.isNotEmpty()) ctl.setWing(w[it]) }
+                        BDrop(if (w.isEmpty()) listOf("—") else w, w.indexOf(ctl.wing).coerceAtLeast(0), Modifier.fillMaxWidth()) { if (w.isNotEmpty()) ctl.pickWing(w[it]) }
                     }
                     Column(Modifier.width(110.dp)) {
                         BLabel("Year")
-                        BDrop(years.map { it.toString() }, years.indexOf(ctl.year).coerceAtLeast(0), Modifier.fillMaxWidth()) { ctl.setYear(years[it]) }
+                        BDrop(years.map { it.toString() }, years.indexOf(ctl.year).coerceAtLeast(0), Modifier.fillMaxWidth()) { ctl.pickYearValue(years[it]) }
                     }
                 }
                 Spacer(Modifier.height(8.dp))
