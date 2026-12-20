@@ -591,6 +591,9 @@ object HrApi {
 
     // ---- staff actions on Active Staff: Transfer, Retirement / Resignation / Termination / Death, End Contract ----
 
+    /** The designations offered on the Promotion form (the live web form's list). */
+    val PROMOTION_DESIGNATIONS: List<String> = listOf("PST", "ESE", "EST", "PET", "SESE", "SST", "SSE", "Headmaster", "Headmistress")
+
     private val MONTH_NAMES = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 
     /** The web's _fromDateInput: 2026-05-12 becomes 12-May-2026 (the form the HR tables store dates in). */
@@ -663,7 +666,7 @@ object HrApi {
         return HrPlaceName(o.text("school_name"), o.text("district"), o.text("wing"), o.text("tehsil"), o.text("markaz"))
     }
 
-    /** Move an active employee to another school (web: executeTransfer). [joiningDate] is the typed YYYY-MM-DD. */
+    /** Move an active employee to another school (web: executeTransfer). [joiningDate] is stored as typed (YYYY-MM-DD), like the live web form. */
     suspend fun transfer(pno: String, targetEmis: String, notificationNo: String, joiningDate: String, userName: String, token: String): HrResult {
         val s = staffOne(pno, "name_of_teacher, school_emis_code, markaz_name, tehsil, district, wing, bps", token)
             ?: return HrResult(false, "No staff record found for personal number \"" + pno + "\".")
@@ -673,7 +676,7 @@ object HrApi {
             val (vac, vacErr) = gatewayRpcRaw("check_grade_vacancy", JSONObject().put("p_emis", targetEmis).put("p_grade", grade), token)
             if (vacErr == null && vac is Boolean && !vac) return HrResult(false, "Vacant seat not available for BPS-" + grade + " at EMIS " + targetEmis + ".")
         }
-        val joined = fromDateInput(joiningDate)
+        val joined = joiningDate
         val updates = JSONObject()
             .put("school_emis_code", targetEmis).put("school_name", dest.schoolName).put("markaz_name", dest.markaz)
             .put("tehsil", dest.tehsil).put("district", dest.district).put("wing", dest.wing)
@@ -752,6 +755,148 @@ object HrApi {
             if (e is kotlinx.coroutines.CancellationException) throw e
         }
         return HrResult(true, "Contract ended. Employee moved to Contract Ended list.")
+    }
+
+    /** Promotion with a new designation, BPS and school (web: executePromotion). Dates are stored as typed (YYYY-MM-DD). */
+    suspend fun promotion(
+        pno: String, newDesignation: String, newBps: String, targetEmis: String, newPostingDate: String, newScaleDate: String,
+        notificationNo: String, userName: String, token: String,
+    ): HrResult {
+        val s = staffOne(pno, "name_of_teacher, designation, bps, school_emis_code", token)
+            ?: return HrResult(false, "No staff record found for personal number \"" + pno + "\".")
+        val updates = JSONObject()
+        val dest = if (targetEmis.isNotEmpty()) schoolByEmis(targetEmis, token) else null
+        val grade = HrExtras.jsParseInt(newBps)
+        val checkEmis = if (targetEmis.isNotEmpty()) targetEmis else s.text("school_emis_code")
+        if (grade != null && checkEmis.isNotEmpty()) {
+            val (vac, vacErr) = gatewayRpcRaw("check_grade_vacancy", JSONObject().put("p_emis", checkEmis).put("p_grade", grade), token)
+            if (vacErr == null && vac is Boolean && !vac) return HrResult(false, "Vacant seat not available for BPS-" + grade + " at EMIS " + checkEmis + ".")
+        }
+        updates.put("designation", newDesignation).put("bps", newBps)
+        // blank posting date = keep the current value (the form says so)
+        if (newPostingDate.isNotEmpty()) updates.put("date_of_posting_present_school", newPostingDate)
+        updates.put("date_of_joining_present_scale", newScaleDate)
+        if (dest != null) {
+            updates.put("school_emis_code", targetEmis).put("school_name", dest.schoolName).put("markaz_name", dest.markaz)
+                .put("tehsil", dest.tehsil).put("district", dest.district).put("wing", dest.wing)
+        }
+        updates.put("changes_made_by", userName).put("changes_made_at", nowIso())
+        val r = privilegedUpdate(pno, updates, token)
+        if (!r.ok) return r
+        try {
+            gatewayInsert(
+                "staff_events",
+                JSONObject().put("personal_no", pno).put("employee_name", s.text("name_of_teacher")).put("event_type", "promotion")
+                    .put("notification_no", notificationNo).put("effective_date", newScaleDate)
+                    .put(
+                        "details",
+                        JSONObject().put("old_designation", s.text("designation")).put("new_designation", newDesignation)
+                            .put("old_bps", s.text("bps")).put("new_bps", newBps),
+                    )
+                    .put("created_by", userName),
+                token,
+            )
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        }
+        return HrResult(true, "Promotion recorded successfully.")
+    }
+
+    // ---- Mutual Transfer ----
+
+    class MutualCandidate(val personalNo: String, val name: String, val designation: String, val bps: String, val emis: String, val schoolName: String, val markaz: String)
+    class MutualSearch(val candidates: List<MutualCandidate>, val usedPrivileged: Boolean)
+
+    private fun candidateOf(o: JSONObject) = MutualCandidate(
+        o.text("personal_no"), o.text("name_of_teacher"), o.text("designation"), o.text("bps"), o.text("school_emis_code"), o.text("school_name"), o.text("markaz_name"),
+    )
+
+    /** Active employees of the other school with the same BPS (works across areas through a database function). */
+    suspend fun mutualCandidates(emis: String, bps: String, excludePno: String, token: String): MutualSearch {
+        val payload = JSONObject().put("p_emis", emis).put("p_bps", bps).put("p_exclude_personal_no", if (excludePno.isEmpty()) JSONObject.NULL else excludePno)
+        val (data, err) = gatewayRpcRaw("staff_by_emis_bps_privileged", payload, token)
+        val rows = ArrayList<JSONObject>()
+        if (err == null && data is JSONArray) {
+            for (i in 0 until data.length()) rows.add(data.getJSONObject(i))
+        } else {
+            val a = gatewaySelect(
+                "staff",
+                "personal_no, name_of_teacher, designation, working_as_head, bps, pps, school_emis_code, school_name, markaz_name, tehsil, district, wing, date_of_posting_present_school",
+                JSONObject().put("school_emis_code", emis).put("status", "active"), null, token,
+            )
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                if (o.text("bps").trim() == bps) rows.add(o)
+            }
+        }
+        val list = rows.map { candidateOf(it) }.filter { excludePno.isEmpty() || it.personalNo != excludePno }
+        return MutualSearch(list, err == null)
+    }
+
+    /** Swap two same-BPS employees' schools in one database step, then record both events (web: executeMutualTransfer). */
+    suspend fun mutualTransfer(pnoA: String, pnoB: String, notificationNo: String, dateA: String, dateB: String, userName: String, token: String): HrResult {
+        if (pnoA.isEmpty() || pnoB.isEmpty()) return HrResult(false, "Both employees are required for a mutual transfer.")
+        if (pnoA == pnoB) return HrResult(false, "Cannot mutually transfer an employee with themself.")
+        val cols = "personal_no, name_of_teacher, school_emis_code, school_name, markaz_name, tehsil, district, wing, bps, status"
+        val (rpcData, rpcErr) = gatewayRpcRaw("staff_by_personal_no_privileged", JSONObject().put("p_personal_nos", JSONArray().put(pnoA).put(pnoB)), token)
+        val rows = ArrayList<JSONObject>()
+        if (rpcErr == null && rpcData is JSONArray) {
+            for (i in 0 until rpcData.length()) rows.add(rpcData.getJSONObject(i))
+        } else {
+            val a = gatewaySelect("staff", cols, JSONObject().put("personal_no", JSONObject().put("in", JSONArray().put(pnoA).put(pnoB))), null, token)
+            for (i in 0 until a.length()) rows.add(a.getJSONObject(i))
+        }
+        val a = rows.firstOrNull { it.text("personal_no") == pnoA }
+        val b = rows.firstOrNull { it.text("personal_no") == pnoB }
+        val hint = " (Cross-jurisdiction lookup RPC isn't installed yet — ask an admin to run sql/mutual_transfer_personal_no_lookup.sql, otherwise employees outside your own jurisdiction won't be found here.)"
+        if (a == null) return HrResult(false, "No staff record found for personal number \"" + pnoA + "\"." + (if (rpcErr != null) hint else ""))
+        if (b == null) return HrResult(false, "No staff record found for personal number \"" + pnoB + "\"." + (if (rpcErr != null) hint else ""))
+        if (a.text("status") != "active" || b.text("status") != "active") return HrResult(false, "Both employees must be active to process a mutual transfer.")
+        if (a.text("bps").trim() != b.text("bps").trim()) {
+            return HrResult(
+                false,
+                "BPS mismatch: " + a.text("name_of_teacher").ifEmpty { pnoA } + " is BPS-" + a.text("bps") + ", " + b.text("name_of_teacher").ifEmpty { pnoB } +
+                    " is BPS-" + b.text("bps") + ". Mutual transfer requires the same BPS.",
+            )
+        }
+        val aEmis = a.text("school_emis_code").trim()
+        val bEmis = b.text("school_emis_code").trim()
+        if (aEmis.isEmpty() || bEmis.isEmpty()) {
+            val who = if (aEmis.isEmpty()) a.text("name_of_teacher").ifEmpty { pnoA } else b.text("name_of_teacher").ifEmpty { pnoB }
+            return HrResult(false, "Cannot process: " + who + "'s staff record has no School EMIS Code on file. Fix that record first, then retry the mutual transfer.")
+        }
+        if (aEmis == bEmis) return HrResult(false, "Both employees are already posted at the same school.")
+
+        val now = nowIso()
+        fun upd(from: JSONObject, date: String) = JSONObject()
+            .put("school_emis_code", from.text("school_emis_code")).put("school_name", from.text("school_name")).put("markaz_name", from.text("markaz_name"))
+            .put("tehsil", from.text("tehsil")).put("district", from.text("district")).put("wing", from.text("wing"))
+            .put("date_of_posting_present_school", date).put("status", "active").put("changes_made_by", userName).put("changes_made_at", now)
+        val (_, mtErr) = gatewayRpcRaw(
+            "staff_mutual_transfer_privileged",
+            JSONObject().put("p_personal_no_a", pnoA).put("p_personal_no_b", pnoB).put("p_updates_a", sanitized(upd(b, dateA))).put("p_updates_b", sanitized(upd(a, dateB))),
+            token,
+        )
+        if (mtErr != null) return HrResult(false, "Mutual transfer could not be completed: " + mtErr)
+
+        fun ev(me: JSONObject, other: JSONObject, mePno: String, otherPno: String, date: String) = JSONObject()
+            .put("personal_no", mePno).put("employee_name", me.text("name_of_teacher")).put("event_type", "mutual_transfer")
+            .put("notification_no", notificationNo).put("effective_date", date)
+            .put(
+                "details",
+                JSONObject().put("from_emis", me.text("school_emis_code")).put("to_emis", other.text("school_emis_code")).put("from_markaz", me.text("markaz_name"))
+                    .put("to_markaz", other.text("markaz_name")).put("to_school", other.text("school_name"))
+                    .put("swapped_with_personal_no", otherPno).put("swapped_with_name", other.text("name_of_teacher")),
+            )
+            .put("created_by", userName)
+        try {
+            val body = JSONObject().put("table", "staff_events").put("operation", "insertMany")
+                .put("payload", JSONArray().put(ev(a, b, pnoA, pnoB, dateA)).put(ev(b, a, pnoB, pnoA, dateB)))
+            AuthApi.postFunction("hr-gateway", body.toString(), token)
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        }
+        return HrResult(true, "Mutual transfer completed: " + a.text("name_of_teacher").ifEmpty { pnoA } + " ↔ " + b.text("name_of_teacher").ifEmpty { pnoB } + ".")
     }
 
     private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")

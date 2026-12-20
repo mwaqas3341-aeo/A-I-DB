@@ -494,7 +494,8 @@ private class HrController(
                     applyFilter()
                     loadCounts()
                 } else {
-                    toast(null, errorPrefix + res.message.ifEmpty { "Failed." })
+                    val failText = res.message.ifEmpty { "Failed." }
+                    toast(null, if (failText.startsWith("Vacant seat not available")) failText else errorPrefix + failText)
                 }
             } catch (e: Exception) {
                 fail(e)
@@ -513,6 +514,15 @@ private class HrController(
     var xDate by mutableStateOf("")
     var xOrder by mutableStateOf("")
     var xRemarks by mutableStateOf("")
+    var pDesig by mutableStateOf("")
+    var pBps by mutableStateOf("")
+    var xPost by mutableStateOf("")
+    var xDateB by mutableStateOf("")
+    var mCands by mutableStateOf<List<HrApi.MutualCandidate>>(emptyList())
+    var mSel by mutableStateOf<HrApi.MutualCandidate?>(null)
+    var mMsg by mutableStateOf("")
+    var mBusy by mutableStateOf(false)
+    var mWarn by mutableStateOf(false)
 
     fun openAction(row: HrStaff, kind: String) {
         actRow = row
@@ -524,7 +534,18 @@ private class HrController(
         xDate = ""
         xOrder = ""
         xRemarks = ""
+        xPost = ""
+        xDateB = ""
+        mCands = emptyList()
+        mSel = null
+        mMsg = ""
+        mBusy = false
+        mWarn = false
+        pDesig = if (r0Designation(row)) row.f("designation") else ""
+        pBps = row.f("bps")
     }
+
+    private fun r0Designation(row: HrStaff): Boolean = row.f("designation") in HrApi.PROMOTION_DESIGNATIONS
 
     fun closeAction() {
         actRow = null
@@ -536,17 +557,47 @@ private class HrController(
         xTarget = d
         xTargetInfo = null
         xTargetErr = ""
+        mCands = emptyList()
+        mSel = null
+        mMsg = ""
         if (d.length != 8) return
         scope.launch {
             try {
                 val info = HrApi.schoolByEmis(d, token())
                 if (xTarget != d) return@launch
-                if (info == null) xTargetErr = "⚠ EMIS not found in Schools data." else xTargetInfo = info
+                if (info == null) xTargetErr = "⚠ EMIS not found in Schools data."
+                else if (actKind == "mutual" && d == (actRow?.f("school_emis_code") ?: "")) xTargetErr = "⚠ That's this employee's current school — enter a different EMIS."
+                else xTargetInfo = info
             } catch (e: Exception) {
                 if (e is kotlinx.coroutines.CancellationException) throw e
                 xTargetErr = "Could not check that EMIS right now."
             }
         }
+    }
+
+    fun findCandidates() {
+        val r = actRow ?: return
+        if (xTargetInfo == null || xTarget.length != 8 || mBusy) return
+        mBusy = true
+        mMsg = "Searching…"
+        mSel = null
+        val emis = xTarget
+        scope.launch {
+            try {
+                val res = HrApi.mutualCandidates(emis, r.f("bps"), r.f("personal_no"), token())
+                mCands = res.candidates
+                mWarn = !res.usedPrivileged
+                mMsg = if (res.candidates.isEmpty()) "No active BPS-" + r.f("bps") + " employees found at this EMIS." else ""
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                mMsg = "Search failed: " + (e.message ?: "Unknown error")
+            }
+            mBusy = false
+        }
+    }
+
+    fun pickCandidate(c: HrApi.MutualCandidate) {
+        mSel = c
     }
 
     fun submitAction() {
@@ -558,13 +609,55 @@ private class HrController(
         val notif = xNotif.trim()
         val date = xDate.trim()
         if (kind == "transfer") {
-            if (xTarget.length != 8 || xTargetInfo == null) { toast(null, "Valid 8-digit EMIS required."); return }
-            if (notif.isEmpty()) { toast(null, "Notification No. required."); return }
-            if (date.isEmpty()) { toast(null, "Date is required."); return }
+            val tInfo = xTargetInfo
+            if (xTarget.length != 8) { toast(null, "Valid 8-digit EMIS code is required."); return }
+            if (tInfo == null) { toast(null, "⚠ EMIS not found in Schools data."); return }
+            if (notif.isEmpty()) { toast(null, "Notification No. is required."); return }
+            if (date.isEmpty()) { toast(null, "Date of joining is required."); return }
             if (!dateRx.matches(date)) { toast(null, "Date must be written as YYYY-MM-DD."); return }
             val emis = xTarget
-            confirm = HrConfirm("Confirm Transfer", "Confirm transfer of \"" + name + "\" to EMIS " + emis + "?\nNotification: " + notif + "\nJoining Date: " + date, "Transfer") {
-                runWrite("Transfer completed.", "") { HrApi.transfer(pno, emis, notif, date, who, token()) }
+            confirm = HrConfirm(
+                "Confirm Transfer",
+                "Confirm transfer of \"" + name + "\"\n→ New EMIS: " + emis + " (" + tInfo.schoolName.ifEmpty { tInfo.markaz } + ")\n→ Notification: " + notif + "\n→ Joining Date (col Q): " + date,
+                "Transfer",
+            ) {
+                runWrite("Transfer completed.") { HrApi.transfer(pno, emis, notif, date, who, token()) }
+            }
+        } else if (kind == "promotion") {
+            val tInfo = xTargetInfo
+            val bps = pBps.trim()
+            val bpsN = bps.toDoubleOrNull()
+            if (notif.isEmpty()) { toast(null, "Notification No. is required."); return }
+            if (pDesig.isEmpty()) { toast(null, "New Designation is required."); return }
+            if (bpsN == null || bpsN < 1 || bpsN > 22) { toast(null, "BPS must be 1–22."); return }
+            if (xTarget.length != 8) { toast(null, "Valid 8-digit EMIS code is required."); return }
+            if (tInfo == null) { toast(null, "⚠ EMIS not found in Schools data."); return }
+            if (date.isEmpty()) { toast(null, "Date of Joining in Present Scale is required."); return }
+            val post = xPost.trim()
+            if (!dateRx.matches(date) || (post.isNotEmpty() && !dateRx.matches(post))) { toast(null, "Dates must be written as YYYY-MM-DD."); return }
+            val emis = xTarget
+            val desig = pDesig
+            confirm = HrConfirm(
+                "Confirm Promotion",
+                "Confirm promotion of \"" + name + "\"?\n→ New Designation: " + desig + "\n→ New BPS: " + bps + "\n→ Target EMIS: " + emis + "\n→ Notification: " + notif +
+                    "\n→ Scale Joining Date (col R): " + date + (if (post.isNotEmpty()) "\n→ Posting Date (col Q): " + post else ""),
+                "Promote",
+            ) {
+                runWrite("Promotion recorded.") { HrApi.promotion(pno, desig, bps, emis, post, date, notif, who, token()) }
+            }
+        } else if (kind == "mutual") {
+            val b = mSel
+            if (b == null) { toast(null, "Please select an employee to swap with."); return }
+            if (notif.isEmpty()) { toast(null, "Notification No. is required."); return }
+            if (date.isEmpty()) { toast(null, "Date is required."); return }
+            val dateB = xDateB.trim().ifEmpty { date }
+            if (!dateRx.matches(date) || !dateRx.matches(dateB)) { toast(null, "Dates must be written as YYYY-MM-DD."); return }
+            confirm = HrConfirm(
+                "Confirm Mutual Transfer",
+                "Confirm mutual transfer?\n\n" + name + " → " + b.schoolName + " (EMIS " + b.emis + ")\n" + b.name + " → " + r.f("school_name") + " (EMIS " + r.f("school_emis_code") + ")\n\nNotification: " + notif,
+                "Swap",
+            ) {
+                runWrite("Mutual transfer completed.") { HrApi.mutualTransfer(pno, b.personalNo, notif, date, dateB, who, token()) }
             }
         } else if (kind == "endcontract") {
             if (date.isEmpty()) { toast(null, "Contract End Date is required."); return }
@@ -1054,6 +1147,10 @@ private fun HrDetailDialog(c: HrController, r: HrStaff, onClose: () -> Unit) {
                     if (c.sheet.key == "Staff") {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Button(onClick = { c.openAction(r, "transfer") }, enabled = !c.acting, modifier = Modifier.weight(1f)) { Text("Transfer", fontSize = 12.sp) }
+                            Button(onClick = { c.openAction(r, "mutual") }, enabled = !c.acting, modifier = Modifier.weight(1f)) { Text("Mutual Transfer", fontSize = 12.sp) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { c.openAction(r, "promotion") }, enabled = !c.acting, modifier = Modifier.weight(1f)) { Text("Promotion", fontSize = 12.sp) }
                             Button(onClick = { c.openAction(r, "retirement") }, enabled = !c.acting, modifier = Modifier.weight(1f)) { Text("Retirement", fontSize = 12.sp) }
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1384,22 +1481,25 @@ private fun HrActionDialog(c: HrController) {
     val r = c.actRow ?: return
     val kind = c.actKind
     val titles = mapOf(
-        "transfer" to "Transfer", "retirement" to "Retirement", "resignation" to "Resignation", "termination" to "Termination",
+        "transfer" to "Transfer", "promotion" to "Promotion", "mutual" to "Mutual Transfer", "retirement" to "Retirement", "resignation" to "Resignation", "termination" to "Termination",
         "death" to "Death Case", "endcontract" to "End Contract",
     )
     val requiresNotif = kind == "retirement" || kind == "death" || kind == "termination"
     Dialog(onDismissRequest = { c.closeAction() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
-                Box(Modifier.fillMaxWidth().background(if (kind == "transfer") HBLUE else HRED).padding(14.dp)) {
+                Box(Modifier.fillMaxWidth().background(if (kind == "transfer" || kind == "promotion" || kind == "mutual") HBLUE else HRED).padding(14.dp)) {
                     Text(titles[kind] ?: kind, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
                 }
                 Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     HPanel {
-                        Text(if (kind == "transfer") "Current Assignment" else "Staff", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(if (kind == "transfer") "Current Assignment" else if (kind == "promotion") "Current Record" else if (kind == "mutual") "Employee" else "Staff", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         Text("Teacher: " + r.f("name_of_teacher") + " | P.No: " + r.f("personal_no"), fontSize = 13.sp)
                         if (kind == "transfer") {
                             Text("EMIS: " + r.f("school_emis_code") + " | Markaz: " + r.f("markaz_name"), fontSize = 13.sp)
+                        } else if (kind == "mutual") {
+                            Text("EMIS: " + r.f("school_emis_code") + " | School: " + r.f("school_name"), fontSize = 13.sp)
+                            Text("Markaz: " + r.f("markaz_name") + " | BPS: " + r.f("bps"), fontSize = 13.sp)
                         } else {
                             Text("Designation: " + r.f("designation") + " | BPS: " + r.f("bps"), fontSize = 13.sp)
                             if (kind == "endcontract") Text("School: " + r.f("school_name"), fontSize = 13.sp)
@@ -1430,6 +1530,99 @@ private fun HrActionDialog(c: HrController) {
                             singleLine = true, modifier = Modifier.fillMaxWidth(),
                         )
                         Text("Replaces Date of Posting in Present School.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else if (kind == "promotion") {
+                        OutlinedTextField(
+                            value = c.xNotif, onValueChange = { c.xNotif = it }, label = { Text("Notification No. *") },
+                            placeholder = { Text("Promotion order / notification number") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        )
+                        HDrop("New Designation *", "Select…", HrApi.PROMOTION_DESIGNATIONS, c.pDesig, true, Modifier.fillMaxWidth()) { c.pDesig = it }
+                        OutlinedTextField(
+                            value = c.pBps, onValueChange = { c.pBps = it.filter { ch -> ch in '0'..'9' }.take(2) }, label = { Text("New BPS (Scale) * (1–22)") },
+                            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number), modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = c.xTarget, onValueChange = { c.onTargetEmis(it) }, label = { Text("Target EMIS Code (New School after Promotion) *") },
+                            placeholder = { Text("8-digit EMIS code") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (c.xTargetErr.isNotEmpty()) Text(c.xTargetErr, fontSize = 12.sp, color = HRED)
+                        val pInfo = c.xTargetInfo
+                        if (pInfo != null) {
+                            HPanel {
+                                Text("✓ Target School Found", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = HGREEN)
+                                Text(pInfo.schoolName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text("District: " + pInfo.district + " | Wing: " + pInfo.wing, fontSize = 12.sp)
+                                Text("Tehsil: " + pInfo.tehsil + " | Markaz: " + pInfo.markaz, fontSize = 12.sp)
+                            }
+                        }
+                        OutlinedTextField(
+                            value = c.xPost, onValueChange = { c.xPost = it }, label = { Text("Date of Posting in Present School (col Q) (YYYY-MM-DD)") },
+                            singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text("Leave blank to keep current value.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        OutlinedTextField(
+                            value = c.xDate, onValueChange = { c.xDate = it }, label = { Text("Date of Joining in Present Scale (col R) * (YYYY-MM-DD)") },
+                            singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else if (kind == "mutual") {
+                        OutlinedTextField(
+                            value = c.xTarget, onValueChange = { c.onTargetEmis(it) }, label = { Text("Target EMIS Code (School To Swap With) *") },
+                            placeholder = { Text("8-digit EMIS code") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (c.xTargetErr.isNotEmpty()) Text(c.xTargetErr, fontSize = 12.sp, color = HRED)
+                        val mInfo = c.xTargetInfo
+                        if (mInfo != null) {
+                            HPanel {
+                                Text("✓ School Found", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = HGREEN)
+                                Text(mInfo.schoolName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text("District: " + mInfo.district + " | Wing: " + mInfo.wing, fontSize = 12.sp)
+                                Text("Tehsil: " + mInfo.tehsil + " | Markaz: " + mInfo.markaz, fontSize = 12.sp)
+                            }
+                        }
+                        Text("Mutual transfer can be within or outside your own jurisdiction.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Button(onClick = { c.findCandidates() }, enabled = mInfo != null && !c.mBusy) { Text("Find BPS-" + r.f("bps") + " Employees", fontSize = 12.sp) }
+                        if (c.mWarn) {
+                            Text(
+                                "⚠ Showing employees only within your own jurisdiction — the cross-jurisdiction search (staff_by_emis_bps_privileged) isn't installed yet, " +
+                                    "so employees at this school outside your own district/wing/tehsil/markaz won't appear here. Ask an admin to run sql/mutual_transfer_setup.sql.",
+                                fontSize = 11.sp, color = Color(0xFFB45309),
+                            )
+                        }
+                        if (c.mMsg.isNotEmpty()) Text(c.mMsg, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (c.mCands.isNotEmpty()) Text("CHOOSE AN EMPLOYEE TO SWAP WITH", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        for (cand in c.mCands) {
+                            val picked = c.mSel?.personalNo == cand.personalNo
+                            Column(
+                                Modifier.fillMaxWidth().clickable { c.pickCandidate(cand) }
+                                    .background(if (picked) Color(0xFFDBEAFE) else Color.Transparent, RoundedCornerShape(8.dp)).padding(8.dp),
+                            ) {
+                                Text(cand.name, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                                Text("P.No: " + cand.personalNo + " | " + cand.designation + " | BPS-" + cand.bps, fontSize = 12.sp)
+                                Text(cand.schoolName + " — " + cand.markaz, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        val picked = c.mSel
+                        if (picked != null) {
+                            HPanel {
+                                Text(r.f("name_of_teacher") + " (" + r.f("school_emis_code") + ") ⇄ " + picked.schoolName + " (" + picked.emis + ")", fontSize = 12.sp)
+                                Text(picked.name + " (" + picked.emis + ") ⇄ " + r.f("school_name") + " (" + r.f("school_emis_code") + ")", fontSize = 12.sp)
+                            }
+                            OutlinedTextField(
+                                value = c.xNotif, onValueChange = { c.xNotif = it }, label = { Text("Notification No. *") },
+                                placeholder = { Text("Mutual transfer order / notification number") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = c.xDate, onValueChange = { c.xDate = it; if (c.xDateB.isEmpty()) c.xDateB = it },
+                                label = { Text("Date of Joining New School — " + r.f("name_of_teacher") + " * (YYYY-MM-DD)") },
+                                singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = c.xDateB, onValueChange = { c.xDateB = it }, label = { Text("Date of Joining New School — " + picked.name + " * (YYYY-MM-DD)") },
+                                singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            )
+                            Text("Defaults to the same date as above — edit if they join on different days.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
                     } else if (kind == "endcontract") {
                         OutlinedTextField(
                             value = c.xDate, onValueChange = { c.xDate = it }, label = { Text("Contract End Date * (YYYY-MM-DD)") },
@@ -1457,8 +1650,8 @@ private fun HrActionDialog(c: HrController) {
                 }
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { c.closeAction() }, modifier = Modifier.weight(1f)) { Text("Cancel") }
-                    Button(onClick = { c.submitAction() }, enabled = !c.acting, modifier = Modifier.weight(1f)) {
-                        Text(if (kind == "transfer") "Confirm Transfer" else if (kind == "endcontract") "Confirm End Contract" else "Submit " + (titles[kind] ?: kind))
+                    Button(onClick = { c.submitAction() }, enabled = !c.acting && (kind != "mutual" || c.mSel != null), modifier = Modifier.weight(1f)) {
+                        Text(if (kind == "transfer") "Confirm Transfer" else if (kind == "promotion") "Confirm Promotion" else if (kind == "mutual") "Confirm Mutual Transfer" else if (kind == "endcontract") "Confirm End Contract" else "Submit " + (titles[kind] ?: kind))
                     }
                 }
             }
