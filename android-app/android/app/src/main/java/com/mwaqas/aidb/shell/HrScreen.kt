@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -55,17 +57,24 @@ import com.mwaqas.aidb.shell.data.HrExport
 import com.mwaqas.aidb.shell.data.HrExtras
 import com.mwaqas.aidb.shell.data.HrSchool
 import com.mwaqas.aidb.shell.data.HrSheet
+import com.mwaqas.aidb.shell.data.HrResult
+import com.mwaqas.aidb.shell.data.HrSchoolHit
 import com.mwaqas.aidb.shell.data.HrStaff
 import com.mwaqas.aidb.shell.data.HrTableData
 import com.mwaqas.aidb.shell.data.PlainXlsx
 import com.mwaqas.aidb.shell.data.SneFilters
 import com.mwaqas.aidb.shell.data.SneReport
 import com.mwaqas.aidb.shell.data.SchoolsExport
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.launch
 import java.util.Calendar
+
+/** A yes/no question shown before a change is made. */
+private class HrConfirm(val title: String, val text: String, val yes: String, val run: () -> Unit)
 
 private val HBLUE = Color(0xFF2563EB)
 private val HAMBER = Color(0xFFD97706)
@@ -331,6 +340,166 @@ private class HrController(
         page = 1
     }
 
+    // ---- editing: Assign (Awaiting Posting), Temporary Duty complete / cancel, revert an assignment ----
+    var confirm by mutableStateOf<HrConfirm?>(null)
+    var acting by mutableStateOf(false)
+    var assignRow by mutableStateOf<Map<String, String>?>(null)
+    var aType by mutableStateOf("")
+    var aQuery by mutableStateOf("")
+    var aHits by mutableStateOf<List<HrSchoolHit>>(emptyList())
+    var aSearching by mutableStateOf(false)
+    var aEmis by mutableStateOf("")
+    var aOrderNo by mutableStateOf("")
+    var aOrderDate by mutableStateOf("")
+    var aStart by mutableStateOf("")
+    var aEnd by mutableStateOf("")
+    private var searchJob: Job? = null
+
+    private val dateRx = Regex("^\\d{4}-\\d{2}-\\d{2}$")
+
+    fun openAssign(row: Map<String, String>) {
+        assignRow = row
+        aType = ""
+        aQuery = ""
+        aHits = emptyList()
+        aEmis = ""
+        aOrderNo = ""
+        aOrderDate = ""
+        aStart = ""
+        aEnd = ""
+    }
+
+    fun closeAssign() {
+        searchJob?.cancel()
+        assignRow = null
+    }
+
+    fun pickAssignType(t: String) {
+        aType = t
+    }
+
+    /** Typing in the school box: EMIS search starts at 7 digits, name search at 2 letters (as the web). */
+    fun onAssignQuery(q: String) {
+        aQuery = q
+        aEmis = ""
+        searchJob?.cancel()
+        val kw = q.trim()
+        val isEmis = kw.isNotEmpty() && kw.all { it in '0'..'9' }
+        if ((isEmis && kw.length < 7) || (!isEmis && kw.length < 2)) {
+            aHits = emptyList()
+            aSearching = false
+            return
+        }
+        aSearching = true
+        searchJob = scope.launch {
+            delay(300)
+            try {
+                val hits = HrApi.searchSchools(kw, token())
+                if (hits.size == 1) {
+                    pickSchool(hits[0])
+                } else {
+                    aHits = hits
+                    aSearching = false
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                aHits = emptyList()
+                aSearching = false
+            }
+        }
+    }
+
+    fun pickSchool(h: HrSchoolHit) {
+        aEmis = h.emis
+        aQuery = h.name + " (EMIS " + h.emis + ")"
+        aHits = emptyList()
+        aSearching = false
+    }
+
+    private fun rowName(r: Map<String, String>): String = (r["Employee Name"] ?: "").ifEmpty { r["Personal No"] ?: "" }
+
+    /** "Confirm" on the Assign form: checks the fields, asks the web's question, then calls the database function. */
+    fun submitAssign() {
+        val r = assignRow ?: return
+        if (aEmis.isEmpty()) return
+        if (aType.isEmpty()) { toast(null, "Please select an Order Type."); return }
+        if (aOrderNo.trim().isEmpty()) { toast(null, "Order Number is required."); return }
+        if (aOrderDate.trim().isEmpty()) { toast(null, "Order Date is required."); return }
+        if (!dateRx.matches(aOrderDate.trim())) { toast(null, "Order Date must be written as YYYY-MM-DD."); return }
+        val label = rowName(r)
+        val awaitingId = r["_row"] ?: ""
+        val pno = r["Personal No"] ?: ""
+        val emis = aEmis
+        val orderNo = aOrderNo.trim()
+        val orderDate = aOrderDate.trim()
+        if (aType == "temporary_duty") {
+            if (aStart.trim().isEmpty()) { toast(null, "Start Date is required for Temporary Duty."); return }
+            if (!dateRx.matches(aStart.trim()) || (aEnd.trim().isNotEmpty() && !dateRx.matches(aEnd.trim()))) { toast(null, "Dates must be written as YYYY-MM-DD."); return }
+            val start = aStart.trim()
+            val end = aEnd.trim()
+            confirm = HrConfirm("Temporary Duty", "Assign Temporary Duty for " + label + " to this school?\n\nNo vacancy/transfer checks apply.", "Continue") {
+                runWrite("Temporary Duty created.") { HrApi.createTemporaryDuty(pno, emis, start, end, orderNo, orderDate, awaitingId, token()) }
+            }
+        } else {
+            confirm = HrConfirm("Assign Employee", "Permanently assign " + label + " to this school?\n\nNormal transfer rules (vacancy, grade match) still apply and will be checked.", "Continue") {
+                runWrite("Employee assigned.") { HrApi.assignAwaiting(awaitingId, emis, orderNo, orderDate, token()) }
+            }
+        }
+    }
+
+    fun askCompleteTd(r: Map<String, String>) {
+        val id = r["_row"] ?: return
+        confirm = HrConfirm("Complete Temporary Duty", "Mark this Temporary Duty as completed? The employee will show as returned to their original school.", "Complete") {
+            runWrite("Temporary Duty completed.") { HrApi.completeTemporaryDuty(id, token()) }
+        }
+    }
+
+    fun askCancelTd(r: Map<String, String>) {
+        val id = r["_row"] ?: return
+        confirm = HrConfirm("Cancel Temporary Duty", "Cancel this Temporary Duty? This cannot be undone.", "Cancel it") {
+            runWrite("Temporary Duty cancelled.") { HrApi.cancelTemporaryDuty(id, token()) }
+        }
+    }
+
+    fun askRevertAwaiting(r: Map<String, String>) {
+        val id = r["_row"] ?: return
+        val name = (r["Employee Name"] ?: "").ifEmpty { (r["Personal No"] ?: "").ifEmpty { "this record" } }
+        confirm = HrConfirm(
+            "Revert to Awaiting Posting",
+            "Are you sure?\n\nThis will permanently remove " + name + " from the assigned school (" + (r["Assigned School"] ?: "").ifEmpty { "—" } +
+                ") and move them back into the Awaiting Posting list.\n\nThis action will be recorded in history.",
+            "Revert",
+        ) {
+            runWrite("Reverted.") { HrApi.revertAwaitingAssignment(id, token()) }
+        }
+    }
+
+    /** Runs one database change, shows the web's message, then refreshes the lists and counts. */
+    private fun runWrite(okDefault: String, call: suspend () -> HrResult) {
+        if (acting) return
+        acting = true
+        scope.launch {
+            try {
+                val res = call()
+                if (res.ok) {
+                    toast(res.message.ifEmpty { okDefault }, null)
+                    tableCache.clear()
+                    cache.clear()
+                    assignRow = null
+                    tableDetail = null
+                    acting = false
+                    applyFilter()
+                    loadCounts()
+                } else {
+                    toast(null, "Error: " + res.message.ifEmpty { "Failed." })
+                }
+            } catch (e: Exception) {
+                fail(e)
+            }
+            acting = false
+        }
+    }
+
     // ---- downloads: Staff Statement and Head Teachers List (the web saves these as Export_<date>.csv) ----
     var downloading by mutableStateOf(false)
     var pickerOpen by mutableStateOf(false)
@@ -557,10 +726,21 @@ fun HrScreen(user: UserProfile, openWeb: (String?) -> Unit) {
     val d = c.detail
     if (d != null) HrDetailDialog(d) { c.detail = null }
     val td = c.tableDetail
-    if (td != null) HrTableDetailDialog(c.tableHeaders, td) { c.tableDetail = null }
+    if (td != null) HrTableDetailDialog(c, c.tableHeaders, td) { c.tableDetail = null }
     if (c.panel == "retiring") HrRetiringDialog(c) { c.panel = "" }
     if (c.panel == "nohead") HrNoHeadDialog(c) { c.panel = "" }
     if (c.pickerOpen) HrPickerDialog(c)
+    if (c.assignRow != null) HrAssignDialog(c)
+    val cf = c.confirm
+    if (cf != null) {
+        AlertDialog(
+            onDismissRequest = { c.confirm = null },
+            title = { Text(cf.title) },
+            text = { Text(cf.text) },
+            confirmButton = { TextButton(onClick = { c.confirm = null; cf.run() }) { Text(cf.yes) } },
+            dismissButton = { TextButton(onClick = { c.confirm = null }) { Text("Back") } },
+        )
+    }
     if (c.sneConfirm) {
         AlertDialog(
             onDismissRequest = { c.cancelSne() },
@@ -989,7 +1169,7 @@ private fun HrTableRowCard(key: String, r: Map<String, String>, onClick: () -> U
 }
 
 @Composable
-private fun HrTableDetailDialog(headers: List<String>, r: Map<String, String>, onClose: () -> Unit) {
+private fun HrTableDetailDialog(c: HrController, headers: List<String>, r: Map<String, String>, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
@@ -1008,8 +1188,88 @@ private fun HrTableDetailDialog(headers: List<String>, r: Map<String, String>, o
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(12.dp)) {
+                val key = c.sheet.key
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (key == "AwaitingPosting") {
+                        Button(onClick = { c.openAssign(r) }, enabled = !c.acting, modifier = Modifier.fillMaxWidth()) { Text("Assign") }
+                    }
+                    if (key == "TemporaryDuty") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { c.askCompleteTd(r) }, enabled = !c.acting, modifier = Modifier.weight(1f)) { Text("Complete") }
+                            OutlinedButton(onClick = { c.askCancelTd(r) }, enabled = !c.acting, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                        }
+                    }
+                    if (key == "AwaitingPosting_History" && r["_canRevert"] == "1") {
+                        Button(onClick = { c.askRevertAwaiting(r) }, enabled = !c.acting, modifier = Modifier.fillMaxWidth()) { Text("Revert to Awaiting Posting") }
+                    }
                     OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HrAssignDialog(c: HrController) {
+    val r = c.assignRow ?: return
+    Dialog(onDismissRequest = { c.closeAssign() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().background(HBLUE).padding(14.dp)) {
+                    Text("Assign Employee", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text((r["Employee Name"] ?: "").ifEmpty { r["Personal No"] ?: "" }, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        (r["Designation"] ?: "") + " · BPS-" + (r["BPS"] ?: "").ifEmpty { "—" } + " · Previously at " + (r["Previous School"] ?: "").ifEmpty { "—" },
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text("Order Type *", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (c.aType == "temporary_duty") Button(onClick = { c.pickAssignType("temporary_duty") }) { Text("Temporary Duty", fontSize = 12.sp) }
+                        else OutlinedButton(onClick = { c.pickAssignType("temporary_duty") }) { Text("Temporary Duty", fontSize = 12.sp) }
+                        if (c.aType == "permanent_adjustment") Button(onClick = { c.pickAssignType("permanent_adjustment") }) { Text("Permanent Adjustment", fontSize = 12.sp) }
+                        else OutlinedButton(onClick = { c.pickAssignType("permanent_adjustment") }) { Text("Permanent Adjustment", fontSize = 12.sp) }
+                    }
+                    Text(
+                        if (c.aType == "permanent_adjustment") "Permanent Adjustment: normal transfer rules (vacant post, designation, grade) are checked automatically before this assignment is confirmed."
+                        else if (c.aType == "temporary_duty") "Temporary Duty: no vacancy, SNE, or transfer eligibility checks apply. The employee stays visible at both schools and remains in Awaiting Posting, marked \"On Temporary Duty\"."
+                        else "Select an order type above — Permanent Adjustment checks normal transfer rules (vacant post, designation, grade). Temporary Duty skips those checks.",
+                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = c.aQuery, onValueChange = { c.onAssignQuery(it) }, label = { Text("Target EMIS Code / Search destination school") },
+                        placeholder = { Text("Start typing a school name or EMIS…") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (c.aSearching) Text("Searching…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    for (h in c.aHits) {
+                        Column(Modifier.fillMaxWidth().clickable { c.pickSchool(h) }.padding(vertical = 4.dp)) {
+                            Text(h.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text("EMIS " + h.emis + " · " + h.tehsil + ", " + h.district, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    OutlinedTextField(
+                        value = c.aOrderNo, onValueChange = { c.aOrderNo = it }, label = { Text("Order Number *") },
+                        placeholder = { Text("Order / notification number") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = c.aOrderDate, onValueChange = { c.aOrderDate = it }, label = { Text("Order Date * (YYYY-MM-DD)") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (c.aType == "temporary_duty") {
+                        OutlinedTextField(
+                            value = c.aStart, onValueChange = { c.aStart = it }, label = { Text("Start Date * (YYYY-MM-DD)") },
+                            singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = c.aEnd, onValueChange = { c.aEnd = it }, label = { Text("Till Date (optional, YYYY-MM-DD)") },
+                            singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { c.closeAssign() }, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                    Button(onClick = { c.submitAssign() }, enabled = c.aEmis.isNotEmpty() && !c.acting, modifier = Modifier.weight(1f)) { Text("Confirm") }
                 }
             }
         }

@@ -18,6 +18,12 @@ class HrStaff(val v: Map<String, String>, val blob: String) {
     fun f(col: String): String = v[col] ?: ""
 }
 
+/** Outcome of a write: [ok] and the message to show (the database function's own message when it gives one). */
+class HrResult(val ok: Boolean, val message: String)
+
+/** A school found while choosing where to post someone. */
+class HrSchoolHit(val emis: String, val name: String, val tehsil: String, val district: String)
+
 class SneFilters(val district: String, val wing: String, val tehsil: String, val markaz: String, val emis: String)
 class SneData(val teaching: SneCategory, val nonTeaching: SneCategory)
 
@@ -468,7 +474,7 @@ object HrApi {
                     val st = o.optJSONObject("staff")
                     rows.add(
                         HrApRow(
-                            o.text("personal_no"), o.text("status"), o.text("reason"), o.text("remarks"), o.text("entry_date"),
+                            o.text("id"), o.text("personal_no"), o.text("status"), o.text("reason"), o.text("remarks"), o.text("entry_date"),
                             o.text("previous_school_name"), o.text("previous_tehsil"), o.text("previous_markaz"), o.text("previous_district"), o.text("previous_wing"),
                             st?.text("name_of_teacher") ?: "", st?.text("cnic") ?: "", st?.text("designation") ?: "", st?.text("bps") ?: "",
                         ),
@@ -485,7 +491,7 @@ object HrApi {
                     val st = o.optJSONObject("staff")
                     rows.add(
                         HrTdRow(
-                            o.text("personal_no"), o.text("original_school_name"), o.text("temporary_school_name"), o.text("start_date"), o.text("end_date"),
+                            o.text("id"), o.text("personal_no"), o.text("original_school_name"), o.text("temporary_school_name"), o.text("start_date"), o.text("end_date"),
                             o.text("order_number"), st?.text("name_of_teacher") ?: "", st?.text("cnic") ?: "", st?.text("designation") ?: "",
                         ),
                     )
@@ -514,6 +520,70 @@ object HrApi {
             }
         }
         throw Exception("This list is not available.")
+    }
+
+    // ---- writes (each one is a database function behind hr-gateway, exactly like the web portal's calls) ----
+
+    private suspend fun gatewayRpc(rpc: String, payload: JSONObject, token: String): HrResult {
+        val body = JSONObject().put("rpc", rpc).put("payload", payload)
+        val r = AuthApi.postFunction("hr-gateway", body.toString(), token)
+        if (r.code !in 200..299) return HrResult(false, errorOf(r.body, "Gateway error (" + r.code + ")"))
+        val data = try { JSONObject(r.body).opt("data") } catch (e: Exception) { null }
+        if (data is JSONObject) {
+            val ok = data.optBoolean("success", false)
+            val msg = data.optString("message", "").ifEmpty { data.optString("error", "") }
+            return HrResult(ok, msg)
+        }
+        return HrResult(false, "Unexpected reply from the server.")
+    }
+
+    private fun nullable(v: String?): Any = if (v.isNullOrEmpty()) JSONObject.NULL else v
+
+    /** Assign an Awaiting Posting employee permanently to a school (the database checks vacancy and grade rules). */
+    suspend fun assignAwaiting(awaitingId: String, targetEmis: String, orderNumber: String, orderDate: String, token: String): HrResult =
+        gatewayRpc(
+            "assign_awaiting_staff_to_school",
+            JSONObject().put("p_awaiting_id", awaitingId).put("p_target_emis", targetEmis).put("p_order_number", nullable(orderNumber)).put("p_order_date", nullable(orderDate)),
+            token,
+        )
+
+    /** Create a Temporary Duty (from Awaiting Posting, or from an active staff record when [awaitingId] is empty). */
+    suspend fun createTemporaryDuty(
+        personalNo: String, tempEmis: String, startDate: String, endDate: String, orderNumber: String, orderDate: String, awaitingId: String, token: String,
+    ): HrResult = gatewayRpc(
+        "create_temporary_duty",
+        JSONObject().put("p_personal_no", personalNo).put("p_temp_emis", tempEmis).put("p_start_date", startDate).put("p_end_date", nullable(endDate))
+            .put("p_reason", JSONObject.NULL).put("p_remarks", JSONObject.NULL).put("p_order_number", nullable(orderNumber))
+            .put("p_order_date", nullable(orderDate)).put("p_awaiting_id", nullable(awaitingId)),
+        token,
+    )
+
+    suspend fun completeTemporaryDuty(tdId: String, token: String): HrResult = gatewayRpc("complete_temporary_duty", JSONObject().put("p_td_id", tdId), token)
+
+    suspend fun cancelTemporaryDuty(tdId: String, token: String): HrResult = gatewayRpc("cancel_temporary_duty", JSONObject().put("p_td_id", tdId), token)
+
+    /** Undo an assignment made from Awaiting Posting (the person goes back to Awaiting Posting; recorded in history). */
+    suspend fun revertAwaitingAssignment(eventId: String, token: String): HrResult =
+        gatewayRpc("revert_awaiting_posting_assignment", JSONObject().put("p_event_id", eventId), token)
+
+    /** Schools matching an EMIS (7+ digits, prefix) or name (2+ letters), public and private, up to 10 each (web: searchSchoolsForAssignment). */
+    suspend fun searchSchools(keyword: String, token: String): List<HrSchoolHit> {
+        val kw = keyword.trim()
+        val isEmis = kw.isNotEmpty() && kw.all { it in '0'..'9' }
+        if (isEmis && kw.length < 7) return emptyList()
+        if (!isEmis && kw.length < 2) return emptyList()
+        val out = ArrayList<HrSchoolHit>()
+        val filter = if (isEmis) "emis=like." + DashboardApi.enc(kw) + "*" else "school_name=ilike.*" + DashboardApi.enc(kw) + "*"
+        for (table in listOf("public_schools", "private_schools")) {
+            val r = AuthApi.get(table + "?select=emis,school_name,district,tehsil&" + filter + "&limit=10", token)
+            if (r.code !in 200..299) continue
+            val a = JSONArray(r.body)
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                out.add(HrSchoolHit(o.text("emis"), o.text("school_name"), o.text("tehsil"), o.text("district")))
+            }
+        }
+        return out
     }
 
     private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")

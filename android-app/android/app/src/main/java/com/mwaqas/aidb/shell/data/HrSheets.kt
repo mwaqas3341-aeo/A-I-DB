@@ -15,14 +15,14 @@ class HrPlace(val district: String, val wing: String, val tehsil: String, val ma
 
 /** A staff_awaiting_posting row with its embedded staff record. */
 class HrApRow(
-    val personalNo: String, val status: String, val reason: String, val remarks: String, val entryDate: String,
+    val id: String, val personalNo: String, val status: String, val reason: String, val remarks: String, val entryDate: String,
     val previousSchoolName: String, val previousTehsil: String, val previousMarkaz: String, val previousDistrict: String, val previousWing: String,
     val name: String, val cnic: String, val designation: String, val bps: String,
 )
 
 /** A staff_temporary_duty row with its embedded staff record. */
 class HrTdRow(
-    val personalNo: String, val originalSchoolName: String, val temporarySchoolName: String, val startDate: String, val endDate: String,
+    val id: String, val personalNo: String, val originalSchoolName: String, val temporarySchoolName: String, val startDate: String, val endDate: String,
     val orderNumber: String, val name: String, val cnic: String, val designation: String,
 )
 
@@ -172,6 +172,8 @@ object HrSheets {
             else "Reason: " + d(e, "reason").ifEmpty { "Manual Revert" }
             m["PERSONAL NO."] = e.personalNo
             m["NAME OF TEACHER"] = e.employeeName
+            m["_row"] = e.id
+            m["_canRevert"] = if (isAssigned && !alreadyReverted) "1" else ""
             rows.add(m)
         }
         val headers = listOf(
@@ -240,6 +242,7 @@ object HrSheets {
             m["Remarks"] = r.remarks
             m["PERSONAL NO."] = r.personalNo
             m["NAME OF TEACHER"] = r.name
+            m["_row"] = r.id
             m["District"] = r.previousDistrict
             m["Wing"] = r.previousWing
             m["Tehsil"] = r.previousTehsil
@@ -269,6 +272,7 @@ object HrSheets {
             m["Order Number"] = r.orderNumber
             m["PERSONAL NO."] = r.personalNo
             m["NAME OF TEACHER"] = r.name
+            m["_row"] = r.id
             rows.add(m)
         }
         val headers = listOf(
