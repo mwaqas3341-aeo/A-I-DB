@@ -18,6 +18,9 @@ class HrStaff(val v: Map<String, String>, val blob: String) {
     fun f(col: String): String = v[col] ?: ""
 }
 
+class SneFilters(val district: String, val wing: String, val tehsil: String, val markaz: String, val emis: String)
+class SneData(val teaching: SneCategory, val nonTeaching: SneCategory)
+
 /** Which of the four filter dropdowns are fixed for this user (web: jurisdiction-lock.js). */
 class HrLock(val district: Boolean, val wing: Boolean, val tehsil: Boolean, val markaz: Boolean)
 
@@ -289,6 +292,75 @@ object HrApi {
             }
         }
         return HrExtras.build(emisList, seats, tds, byPno, dest, meta)
+    }
+
+    private fun JSONObject.num(name: String): Long? {
+        if (!has(name) || isNull(name)) return null
+        val v = opt(name)
+        return when (v) {
+            is Number -> v.toLong()
+            is String -> v.trim().toDoubleOrNull()?.toLong()
+            else -> null
+        }
+    }
+
+    /**
+     * Data for "Download SNE" (web: getSneSummary): the sanctioned-seat rows for the current filters and the user's area,
+     * pivoted per school, with each school's level from public_schools.
+     */
+    suspend fun sneSummary(u: UserProfile, f: SneFilters, token: String, order: Comparator<String>): SneData {
+        val filters = JSONObject()
+        if (f.district.isNotEmpty()) filters.put("district", f.district)
+        else if (!u.isAdmin && !u.district.isNullOrEmpty()) filters.put("district", u.district)
+        if (f.wing.isNotEmpty()) filters.put("wing", f.wing)
+        if (f.tehsil.isNotEmpty()) filters.put("tehsil", f.tehsil)
+        if (f.markaz.isNotEmpty()) filters.put("markaz_name", f.markaz)
+        if (f.emis.isNotEmpty()) filters.put("emis", f.emis)
+
+        val a = gatewaySelect("sne_subject_sanctioned", "*", filters, null, token)
+        val scope = Scope.schoolFilter(u, "emis")
+        val raws = ArrayList<SneRaw>()
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            if (scope != null) {
+                val row = mapOf<String, String?>(
+                    "district" to o.text("district"), "wing" to o.text("wing"), "tehsil" to o.text("tehsil"),
+                    "markaz_name" to o.text("markaz_name"), "emis" to o.text("emis"),
+                )
+                if (!scope(row)) continue
+            }
+            val g = o.opt("grade")
+            raws.add(
+                SneRaw(
+                    o.text("emis"), o.text("school_name"), o.text("markaz_name"), o.text("district"), o.text("wing"), o.text("tehsil"),
+                    o.text("category"), o.text("subject_code"), o.text("subject_label"), if (g is Number) g.toInt() else null,
+                    o.num("sanctioned_count") ?: 0, o.num("abolished_count") ?: 0, o.num("effective_sanctioned_count"),
+                    o.num("filled_count") ?: 0, o.num("vacant_count"),
+                ),
+            )
+        }
+        val teaching = SneReport.buildCategory(raws.filter { it.category == "teaching" }, true, order)
+        val nonTeaching = SneReport.buildCategory(raws.filter { it.category == "non_teaching" }, false, order)
+
+        val all = (teaching.rows + nonTeaching.rows).map { it.emis }.distinct()
+        val level = HashMap<String, String>()
+        for (chunk in all.chunked(150)) {
+            val inList = chunk.joinToString(",") { DashboardApi.enc(it) }
+            try {
+                val r = AuthApi.get("public_schools?select=emis,level&emis=in.($inList)", token)
+                if (r.code in 200..299) {
+                    val la = JSONArray(r.body)
+                    for (i in 0 until la.length()) {
+                        val o = la.getJSONObject(i)
+                        level[o.text("emis")] = o.text("level")
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            }
+        }
+        for (r in teaching.rows + nonTeaching.rows) r.level = level[r.emis] ?: ""
+        return SneData(teaching, nonTeaching)
     }
 
     private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -55,6 +56,9 @@ import com.mwaqas.aidb.shell.data.HrExtras
 import com.mwaqas.aidb.shell.data.HrSchool
 import com.mwaqas.aidb.shell.data.HrSheet
 import com.mwaqas.aidb.shell.data.HrStaff
+import com.mwaqas.aidb.shell.data.PlainXlsx
+import com.mwaqas.aidb.shell.data.SneFilters
+import com.mwaqas.aidb.shell.data.SneReport
 import com.mwaqas.aidb.shell.data.SchoolsExport
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -409,6 +413,52 @@ private class HrController(
         }
     }
 
+    // ---- Download SNE (Sanctioned / Filled / Vacant per school) ----
+    var sneConfirm by mutableStateOf(false)
+
+    fun startSne() {
+        if (downloading) return
+        sneConfirm = true
+    }
+
+    fun cancelSne() {
+        sneConfirm = false
+    }
+
+    fun runSne() {
+        sneConfirm = false
+        if (downloading) return
+        downloading = true
+        val f = SneFilters(fDistrict, fWing, fTehsil, fMarkaz, fEmis)
+        scope.launch {
+            try {
+                toast("Preparing SNE report…", null)
+                val col = android.icu.text.Collator.getInstance(java.util.Locale.ENGLISH)
+                val order = Comparator<String> { a, b -> col.compare(a, b) }
+                val d = HrApi.sneSummary(user, f, token(), order)
+                val total = d.teaching.rows.size + d.nonTeaching.rows.size
+                if (total == 0) {
+                    toast(null, "No SNE data available for the current filter.")
+                } else {
+                    val scopeTitle = listOf(f.tehsil, f.wing).filter { it.isNotEmpty() }.joinToString(" — ").ifEmpty { "All Scope" }
+                    val dateStr = java.text.SimpleDateFormat("dd MMMM yyyy", java.util.Locale.UK).format(java.util.Date())
+                    val sheets = listOf(
+                        SneReport.sheet("Teaching", d.teaching, "Detail of Sanctioned Posts — Teaching Staff — " + scopeTitle + " — as of " + dateStr, true, order),
+                        SneReport.sheet("Non Teaching", d.nonTeaching, "Detail of Sanctioned Posts — Non-Teaching Staff — " + scopeTitle + " — as of " + dateStr, false, order),
+                    )
+                    val bytes = PlainXlsx.write(sheets)
+                    val name = "SNE_Summary_" + utcDate() + ".xlsx"
+                    withContext(Dispatchers.IO) { SchoolsExport.saveToDownloads(app, name, SchoolsExport.XLSX_MIME, bytes) }
+                    toast("SNE report downloaded (" + total + " school record" + (if (total != 1) "s" else "") + " across 2 sheets). " + name + " saved to Downloads.", null)
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                toast(null, "SNE export failed: " + (e.message ?: "Unknown error"))
+            }
+            downloading = false
+        }
+    }
+
     init {
         loadSchools()
         loadCounts()
@@ -439,6 +489,21 @@ fun HrScreen(user: UserProfile, openWeb: (String?) -> Unit) {
     if (c.panel == "retiring") HrRetiringDialog(c) { c.panel = "" }
     if (c.panel == "nohead") HrNoHeadDialog(c) { c.panel = "" }
     if (c.pickerOpen) HrPickerDialog(c)
+    if (c.sneConfirm) {
+        AlertDialog(
+            onDismissRequest = { c.cancelSne() },
+            title = { Text("Sanctioned Post Summary (SNE)") },
+            text = {
+                Text(
+                    "The \"Sanctioned\" totals in this report come from official SIS data, not from live verification. Please double-check the figures against " +
+                        "the current record before sharing this download with officers, and feel free to edit any cell in the exported file if you find a " +
+                        "discrepancy.\n\nContinue and download the report?",
+                )
+            },
+            confirmButton = { TextButton(onClick = { c.runSne() }) { Text("Continue") } },
+            dismissButton = { TextButton(onClick = { c.cancelSne() }) { Text("Cancel") } },
+        )
+    }
 }
 
 @Composable
@@ -507,10 +572,15 @@ private fun HrBody(c: HrController, openWeb: (String?) -> Unit) {
 
         if (isStaff) {
             item {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Button(onClick = { c.startStaffDownload() }, enabled = c.loaded && !c.downloading) { Text("Staff Statement", fontSize = 12.sp) }
-                    Button(onClick = { c.startHeadDownload() }, enabled = c.loaded && !c.downloading) { Text("Head Teachers List", fontSize = 12.sp) }
-                    if (c.downloading) CircularProgressIndicator(Modifier.width(18.dp).height(18.dp), strokeWidth = 2.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Button(onClick = { c.startStaffDownload() }, enabled = c.loaded && !c.downloading) { Text("Staff Statement", fontSize = 12.sp) }
+                        Button(onClick = { c.startSne() }, enabled = c.schoolsStatus == "ready" && !c.downloading) { Text("Download SNE", fontSize = 12.sp) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Button(onClick = { c.startHeadDownload() }, enabled = c.loaded && !c.downloading) { Text("Head Teachers List", fontSize = 12.sp) }
+                        if (c.downloading) CircularProgressIndicator(Modifier.width(18.dp).height(18.dp), strokeWidth = 2.dp)
+                    }
                 }
             }
         }
