@@ -56,6 +56,7 @@ import com.mwaqas.aidb.shell.data.HrExtras
 import com.mwaqas.aidb.shell.data.HrSchool
 import com.mwaqas.aidb.shell.data.HrSheet
 import com.mwaqas.aidb.shell.data.HrStaff
+import com.mwaqas.aidb.shell.data.HrTableData
 import com.mwaqas.aidb.shell.data.PlainXlsx
 import com.mwaqas.aidb.shell.data.SneFilters
 import com.mwaqas.aidb.shell.data.SneReport
@@ -105,9 +106,13 @@ private class HrController(
     var awaitingCount by mutableStateOf<Int?>(null)
     var tdCount by mutableStateOf<Int?>(null)
     var detail by mutableStateOf<HrStaff?>(null)
+    var tableRows by mutableStateOf<List<Map<String, String>>>(emptyList())
+    var tableHeaders by mutableStateOf<List<String>>(emptyList())
+    var tableDetail by mutableStateOf<Map<String, String>?>(null)
     var panel by mutableStateOf("")                      // "" | retiring | nohead
 
     private val cache = HashMap<String, List<HrStaff>>()
+    private val tableCache = HashMap<String, HrTableData>()
 
     private suspend fun token() = repo.accessToken()
 
@@ -180,11 +185,18 @@ private class HrController(
         clear()
     }
 
+    fun openSheet(key: String) {
+        val s = HrApi.SHEETS.firstOrNull { it.key == key } ?: return
+        pickSheet(s)
+        applyFilter()
+    }
+
     fun clear() {
         fEmis = ""
         fKeyword = ""
         preselect()
         results = emptyList()
+        tableRows = emptyList()
         loaded = false
         retiring = emptyList()
         noHead = emptyList()
@@ -197,6 +209,25 @@ private class HrController(
         page = 1
         val sh = sheet
         if (sh.status.isEmpty() || loading) return
+        if (sh.status == "table") {
+            val ct = tableCache[sh.key]
+            if (ct != null) {
+                runTableFilter(ct)
+                return
+            }
+            loading = true
+            scope.launch {
+                try {
+                    val t = HrApi.table(sh, user, token())
+                    tableCache[sh.key] = t
+                    if (sheet.key == sh.key) runTableFilter(t)
+                } catch (e: Exception) {
+                    fail(e)
+                }
+                loading = false
+            }
+            return
+        }
         val cached = cache[sh.key]
         if (cached != null) {
             runFilter(cached)
@@ -215,6 +246,45 @@ private class HrController(
             }
             loading = false
         }
+    }
+
+    private fun firstOf(r: Map<String, String>, vararg keys: String): String {
+        for (k in keys) {
+            val v = r[k] ?: ""
+            if (v.isNotEmpty()) return v
+        }
+        return ""
+    }
+
+    /** The web's client filter for the table-style lists: area, EMIS and keyword, then the standard row order. */
+    private fun runTableFilter(t: HrTableData) {
+        val dist = fDistrict.lowercase()
+        val wing = fWing.lowercase()
+        val teh = fTehsil.lowercase()
+        val mar = fMarkaz.lowercase()
+        val emis = fEmis.trim().lowercase()
+        val key = fKeyword.trim().lowercase()
+        val filtered = t.rows.filter { r ->
+            (dist.isEmpty() || firstOf(r, "District", "To District", "From District").lowercase() == dist) &&
+                (wing.isEmpty() || firstOf(r, "Wing", "To Wing", "From Wing").lowercase() == wing) &&
+                (teh.isEmpty() || firstOf(r, "Tehsil", "To Tehsil", "From Tehsil").lowercase() == teh) &&
+                (mar.isEmpty() || firstOf(r, "MARKAZ NAME", "To Markaz", "From Markaz").lowercase().contains(mar)) &&
+                (emis.isEmpty() || firstOf(r, "SCHOOL EMIS CODE", "To EMIS", "From EMIS").lowercase().contains(emis)) &&
+                (key.isEmpty() || t.headers.joinToString(" ") { h -> r[h] ?: "" }.lowercase().contains(key))
+        }.sortedWith(HrExport.ROW_ORDER)
+        tableHeaders = t.headers
+        tableRows = filtered
+        results = emptyList()
+        loaded = true
+    }
+
+    fun isTable(): Boolean = sheet.status == "table"
+    fun resultCount(): Int = if (isTable()) tableRows.size else results.size
+
+    fun tablePageRows(): List<Map<String, String>> {
+        val from = (page - 1) * pageSize
+        if (from >= tableRows.size) return emptyList()
+        return tableRows.subList(from, minOf(tableRows.size, from + pageSize))
     }
 
     private fun runFilter(rows: List<HrStaff>) {
@@ -247,7 +317,7 @@ private class HrController(
         }
     }
 
-    fun totalPages(): Int = maxOf(1, (results.size + pageSize - 1) / pageSize)
+    fun totalPages(): Int = maxOf(1, (resultCount() + pageSize - 1) / pageSize)
     fun pageRows(): List<HrStaff> {
         val from = (page - 1) * pageSize
         if (from >= results.size) return emptyList()
@@ -486,6 +556,8 @@ fun HrScreen(user: UserProfile, openWeb: (String?) -> Unit) {
 
     val d = c.detail
     if (d != null) HrDetailDialog(d) { c.detail = null }
+    val td = c.tableDetail
+    if (td != null) HrTableDetailDialog(c.tableHeaders, td) { c.tableDetail = null }
     if (c.panel == "retiring") HrRetiringDialog(c) { c.panel = "" }
     if (c.panel == "nohead") HrNoHeadDialog(c) { c.panel = "" }
     if (c.pickerOpen) HrPickerDialog(c)
@@ -561,8 +633,8 @@ private fun HrBody(c: HrController, openWeb: (String?) -> Unit) {
                         HCard(if (c.loaded) c.headCount.toString() else "—", "Head Teachers", "Click to download (filtered)", HGREEN, Modifier.weight(1f), if (c.loaded) ({ c.startHeadDownload() }) else null)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        HCard(c.awaitingCount?.toString() ?: "—", "Awaiting Posting", "Open on web", HRED, Modifier.weight(1f)) { openWeb("hr") }
-                        HCard(c.tdCount?.toString() ?: "—", "Temporary Adjustments", "Open on web", HBLUE, Modifier.weight(1f)) { openWeb("hr") }
+                        HCard(c.awaitingCount?.toString() ?: "—", "Awaiting Posting", "View list", HRED, Modifier.weight(1f)) { c.openSheet("AwaitingPosting") }
+                        HCard(c.tdCount?.toString() ?: "—", "Temporary Adjustments", "View list", HBLUE, Modifier.weight(1f)) { c.openSheet("TemporaryDuty") }
                     }
                 }
             }
@@ -594,17 +666,23 @@ private fun HrBody(c: HrController, openWeb: (String?) -> Unit) {
             }
         } else if (!c.loaded) {
             item { Text("Filters cleared. Click Apply Filter to load.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-        } else if (c.results.isEmpty()) {
+        } else if (c.resultCount() == 0) {
             item { Text("No matching records found.", fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
         } else {
             item {
                 Text(
-                    c.results.size.toString() + " Records Found" + (if (c.totalPages() > 1) " · Page " + c.page + " / " + c.totalPages() else ""),
+                    c.resultCount().toString() + " Records Found" + (if (c.totalPages() > 1) " · Page " + c.page + " / " + c.totalPages() else ""),
                     fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            for (r in c.pageRows()) {
-                item { HrRowCard(r) { c.detail = r } }
+            if (c.isTable()) {
+                for (r in c.tablePageRows()) {
+                    item { HrTableRowCard(sh.key, r) { c.tableDetail = r } }
+                }
+            } else {
+                for (r in c.pageRows()) {
+                    item { HrRowCard(r) { c.detail = r } }
+                }
             }
             if (c.totalPages() > 1) {
                 item {
@@ -874,6 +952,64 @@ private fun HrPickerDialog(c: HrController) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { c.cancelPicker() }, modifier = Modifier.weight(1f)) { Text("Cancel") }
                     Button(onClick = { c.confirmPicker() }, modifier = Modifier.weight(1f)) { Text("Download") }
+                }
+            }
+        }
+    }
+}
+
+/** The lines shown on a card for each table-style list (header names as the web uses them). */
+private fun tableLines(key: String, r: Map<String, String>): List<String> {
+    fun j(vararg keys: String): String = keys.map { r[it] ?: "" }.filter { it.isNotEmpty() }.joinToString(" · ")
+    return when (key) {
+        "AwaitingPosting" -> listOf(j("Personal No", "Designation", "BPS"), j("Status", "Reason"), j("Previous School", "Entry Date"), j("Previous Markaz", "Previous Tehsil"))
+        "TemporaryDuty" -> listOf(j("Personal No", "Designation"), j("Original School"), "→ " + (r["Temporary School"] ?: ""), j("Start Date", "Till Date", "Order Number"))
+        "Transfer_History" -> listOf(j("Event Type", "Effective Date", "Notification No"), j("From EMIS", "To EMIS"), j("To School"), j("Changes Made by", "Time"))
+        "Promotions_History" -> listOf(j("Old Designation", "New Designation"), j("Old BPS", "New BPS", "Effective Date"), j("Notification No"), j("Changes Made by", "Time"))
+        "TD_History" -> listOf(j("Event", "Action Date & Time"), j("Temporary School", "EMIS Code"), j("Order Number", "Start Date", "Till Date"), j("Personal No"))
+        "AwaitingPosting_History" -> listOf(j("Previous Status", "Action Date & Time"), j("Assigned School", "EMIS Code"), j("Assigned By", "Assignment Source"), j("Remarks"))
+        else -> emptyList()
+    }.filter { it.isNotEmpty() }
+}
+
+@Composable
+private fun HrTableRowCard(key: String, r: Map<String, String>, onClick: () -> Unit) {
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable { onClick() },
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    ) {
+        Column(Modifier.padding(12.dp)) {
+            val title = (r["Employee Name"] ?: "").ifEmpty { (r["Employee Personal No"] ?: "").ifEmpty { "—" } }
+            Text(title, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+            for (line in tableLines(key, r)) Text(line, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+@Composable
+private fun HrTableDetailDialog(headers: List<String>, r: Map<String, String>, onClose: () -> Unit) {
+    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().background(HBLUE).padding(14.dp)) {
+                    Text((r["Employee Name"] ?: "").ifEmpty { "View Details" }, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+                LazyColumn(Modifier.weight(1f), contentPadding = PaddingValues(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    for (h in headers) {
+                        val v = r[h] ?: ""
+                        if (v.isEmpty()) continue
+                        item {
+                            Column {
+                                Text(h.uppercase(), fontSize = 10.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(v, fontSize = 14.sp)
+                            }
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(12.dp)) {
+                    OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close") }
                 }
             }
         }

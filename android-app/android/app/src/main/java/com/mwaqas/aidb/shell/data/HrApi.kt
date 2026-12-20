@@ -7,7 +7,7 @@ import org.json.JSONObject
 import java.util.Calendar
 import java.util.Locale
 
-/** One HR sheet (a left-menu entry of the web's Staff Statement). [status] is the staff status it lists; empty = not native yet. */
+/** One HR sheet (a left-menu entry of the web's Staff Statement). [status] is the staff status it lists, or "table" for the lists built from other tables. */
 class HrSheet(val key: String, val title: String, val subtitle: String, val status: String)
 
 /** One school of the user's area (the web's hrSchoolCache entry: d, w, t, m, s, e). */
@@ -38,12 +38,12 @@ object HrApi {
         HrSheet("Termination", "Terminations", "Staff whose service was terminated", "terminated"),
         HrSheet("ContractEnded", "Contract Ended Employees", "Contract staff whose contract has ended — renew to reassign and reactivate", "contract_ended"),
         HrSheet("Deleted_Archive", "Deleted Archive", "Soft-deleted records stored for audit", "deleted"),
-        HrSheet("AwaitingPosting", "Awaiting Posting", "Employees with no permanent school posting", ""),
-        HrSheet("TemporaryDuty", "Temporary Duty", "Employees currently on Temporary Duty at another school", ""),
-        HrSheet("Transfer_History", "Transfer History", "All transfer records and movement history", ""),
-        HrSheet("Promotions_History", "Promotions History", "All promotion events and scale changes", ""),
-        HrSheet("TD_History", "Temporary Duty History", "Every Temporary Duty created, completed, or cancelled", ""),
-        HrSheet("AwaitingPosting_History", "Awaiting Posting Issues", "Permanent assignments made from Awaiting Posting — reversible if made in error", ""),
+        HrSheet("AwaitingPosting", "Awaiting Posting", "Employees with no permanent school posting", "table"),
+        HrSheet("TemporaryDuty", "Temporary Duty", "Employees currently on Temporary Duty at another school", "table"),
+        HrSheet("Transfer_History", "Transfer History", "All transfer records and movement history", "table"),
+        HrSheet("Promotions_History", "Promotions History", "All promotion events and scale changes", "table"),
+        HrSheet("TD_History", "Temporary Duty History", "Every Temporary Duty created, completed, or cancelled", "table"),
+        HrSheet("AwaitingPosting_History", "Awaiting Posting Issues", "Permanent assignments made from Awaiting Posting — reversible if made in error", "table"),
     )
 
     /** Database column to the display header, in the web's order (STAFF_COL_MAP in js/api.js). */
@@ -361,6 +361,159 @@ object HrApi {
         }
         for (r in teaching.rows + nonTeaching.rows) r.level = level[r.emis] ?: ""
         return SneData(teaching, nonTeaching)
+    }
+
+    // ---- Awaiting Posting, Temporary Duty and the history lists (everything that is not a plain staff status) ----
+
+    /** Text of a JSON value like JavaScript's `value || ''`: null, false, 0 and empty become blank. */
+    private fun jsStr(v: Any?): String {
+        if (v == null || v == JSONObject.NULL) return ""
+        if (v is Boolean) return if (v) "true" else ""
+        if (v is Number) {
+            val d = v.toDouble()
+            if (d == 0.0) return ""
+            return if (d == Math.floor(d) && Math.abs(d) < 1e15) d.toLong().toString() else v.toString()
+        }
+        return v.toString()
+    }
+
+    private val EVENT_STAFF_COLUMNS = "personal_no, cnic, designation, bps, school_emis_code, school_name, markaz_name, district, wing, tehsil"
+
+    private suspend fun loadEvents(types: List<String>, token: String): List<HrEvent> {
+        val a = gatewaySelect("staff_events", "*", JSONObject().put("event_type", JSONObject().put("in", JSONArray(types))), null, token)
+        val out = ArrayList<HrEvent>()
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            val det = LinkedHashMap<String, String>()
+            val d = o.optJSONObject("details")
+            if (d != null) {
+                val keys = d.keys()
+                while (keys.hasNext()) {
+                    val k = keys.next()
+                    det[k] = jsStr(d.opt(k))
+                }
+            }
+            out.add(HrEvent(o.text("id"), o.text("personal_no"), o.text("employee_name"), o.text("event_type"), o.text("notification_no"), o.text("effective_date"), o.text("created_by"), o.text("created_at"), det))
+        }
+        return out
+    }
+
+    private suspend fun loadEventStaff(events: List<HrEvent>, token: String): Map<String, HrEventStaff> {
+        val pnos = events.map { it.personalNo }.filter { it.isNotEmpty() }.distinct()
+        val out = HashMap<String, HrEventStaff>()
+        for (chunk in pnos.chunked(400)) {
+            val a = gatewaySelect("staff", EVENT_STAFF_COLUMNS, JSONObject().put("personal_no", JSONObject().put("in", JSONArray(chunk))), null, token)
+            for (i in 0 until a.length()) {
+                val o = a.getJSONObject(i)
+                out[o.text("personal_no")] = HrEventStaff(o.text("cnic"), o.text("designation"), o.text("school_emis_code"), o.text("district"), o.text("wing"), o.text("tehsil"), o.text("markaz_name"))
+            }
+        }
+        return out
+    }
+
+    private fun eventScope(u: UserProfile): ((HrEventStaff) -> Boolean)? {
+        val f = Scope.schoolFilter(u, "school_emis_code") ?: return null
+        return fun(s: HrEventStaff): Boolean = f(
+            mapOf<String, String?>("district" to s.district, "wing" to s.wing, "tehsil" to s.tehsil, "markaz_name" to s.markaz, "school_emis_code" to s.emis),
+        )
+    }
+
+    private suspend fun schoolPlaces(emisList: List<String>, token: String): Map<String, HrPlace> {
+        val out = LinkedHashMap<String, HrPlace>()
+        for (chunk in emisList.chunked(100)) {
+            val inList = chunk.joinToString(",") { DashboardApi.enc(it) }
+            try {
+                val r = AuthApi.get("public_schools?select=emis,district,wing,tehsil,markaz_name&emis=in.($inList)", token)
+                if (r.code in 200..299) {
+                    val a = JSONArray(r.body)
+                    for (i in 0 until a.length()) {
+                        val o = a.getJSONObject(i)
+                        out[o.text("emis")] = HrPlace(o.text("district"), o.text("wing"), o.text("tehsil"), o.text("markaz_name"))
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            }
+        }
+        for (chunk in emisList.chunked(100)) {
+            val inList = chunk.joinToString(",") { DashboardApi.enc(it) }
+            try {
+                val r = AuthApi.get("private_schools?select=emis,district,tehsil,markaz_name&emis=in.($inList)", token)
+                if (r.code in 200..299) {
+                    val a = JSONArray(r.body)
+                    for (i in 0 until a.length()) {
+                        val o = a.getJSONObject(i)
+                        val emis = o.text("emis")
+                        if (!out.containsKey(emis)) out[emis] = HrPlace(o.text("district"), "", o.text("tehsil"), o.text("markaz_name"))
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            }
+        }
+        return out
+    }
+
+    /** The rows and headers of one of the table-style lists (web: loadSheetForClient for these sheets). */
+    suspend fun table(sheet: HrSheet, u: UserProfile, token: String): HrTableData {
+        val embed = "*, staff(name_of_teacher, cnic, designation, bps)"
+        when (sheet.key) {
+            "AwaitingPosting" -> {
+                val orders = JSONArray().put(JSONObject().put("col", "entry_date").put("ascending", false))
+                val filters = JSONObject().put("status", JSONObject().put("in", JSONArray().put("awaiting").put("on_temporary_duty")))
+                val a = gatewaySelect("staff_awaiting_posting", embed, filters, orders, token)
+                val rows = ArrayList<HrApRow>()
+                for (i in 0 until a.length()) {
+                    val o = a.getJSONObject(i)
+                    val st = o.optJSONObject("staff")
+                    rows.add(
+                        HrApRow(
+                            o.text("personal_no"), o.text("status"), o.text("reason"), o.text("remarks"), o.text("entry_date"),
+                            o.text("previous_school_name"), o.text("previous_tehsil"), o.text("previous_markaz"), o.text("previous_district"), o.text("previous_wing"),
+                            st?.text("name_of_teacher") ?: "", st?.text("cnic") ?: "", st?.text("designation") ?: "", st?.text("bps") ?: "",
+                        ),
+                    )
+                }
+                return HrSheets.awaitingSheet(rows)
+            }
+            "TemporaryDuty" -> {
+                val orders = JSONArray().put(JSONObject().put("col", "start_date").put("ascending", false))
+                val a = gatewaySelect("staff_temporary_duty", embed, JSONObject().put("status", "active"), orders, token)
+                val rows = ArrayList<HrTdRow>()
+                for (i in 0 until a.length()) {
+                    val o = a.getJSONObject(i)
+                    val st = o.optJSONObject("staff")
+                    rows.add(
+                        HrTdRow(
+                            o.text("personal_no"), o.text("original_school_name"), o.text("temporary_school_name"), o.text("start_date"), o.text("end_date"),
+                            o.text("order_number"), st?.text("name_of_teacher") ?: "", st?.text("cnic") ?: "", st?.text("designation") ?: "",
+                        ),
+                    )
+                }
+                return HrSheets.temporaryDutySheet(rows)
+            }
+            "Transfer_History", "Promotions_History" -> {
+                val promotion = sheet.key == "Promotions_History"
+                val events = loadEvents(if (promotion) listOf("promotion") else listOf("transfer", "mutual_transfer"), token)
+                return HrSheets.transferOrPromotion(events, loadEventStaff(events, token), promotion, eventScope(u))
+            }
+            "TD_History" -> {
+                val events = loadEvents(listOf("td_created", "td_completed", "td_cancelled"), token)
+                return HrSheets.tdHistory(events, loadEventStaff(events, token), eventScope(u))
+            }
+            "AwaitingPosting_History" -> {
+                val events = loadEvents(listOf("awaiting_posting_assigned", "awaiting_posting_reverted"), token)
+                val emis = LinkedHashSet<String>()
+                for (e in events) {
+                    val a1 = e.details["assigned_school_emis"] ?: ""
+                    val a2 = e.details["previous_school_emis"] ?: ""
+                    if (a1.isNotEmpty()) emis.add(a1)
+                    if (a2.isNotEmpty()) emis.add(a2)
+                }
+                return HrSheets.awaitingHistory(events, loadEventStaff(events, token), schoolPlaces(emis.toList(), token), eventScope(u))
+            }
+        }
+        throw Exception("This list is not available.")
     }
 
     private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
