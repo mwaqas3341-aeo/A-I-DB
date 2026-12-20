@@ -57,6 +57,7 @@ import com.mwaqas.aidb.shell.data.HrExport
 import com.mwaqas.aidb.shell.data.HrExtras
 import com.mwaqas.aidb.shell.data.HrSchool
 import com.mwaqas.aidb.shell.data.HrSheet
+import com.mwaqas.aidb.shell.data.HrPlaceName
 import com.mwaqas.aidb.shell.data.HrResult
 import com.mwaqas.aidb.shell.data.HrSchoolHit
 import com.mwaqas.aidb.shell.data.HrStaff
@@ -475,7 +476,7 @@ private class HrController(
     }
 
     /** Runs one database change, shows the web's message, then refreshes the lists and counts. */
-    private fun runWrite(okDefault: String, call: suspend () -> HrResult) {
+    private fun runWrite(okDefault: String, errorPrefix: String = "Error: ", call: suspend () -> HrResult) {
         if (acting) return
         acting = true
         scope.launch {
@@ -487,16 +488,99 @@ private class HrController(
                     cache.clear()
                     assignRow = null
                     tableDetail = null
+                    actRow = null
+                    detail = null
                     acting = false
                     applyFilter()
                     loadCounts()
                 } else {
-                    toast(null, "Error: " + res.message.ifEmpty { "Failed." })
+                    toast(null, errorPrefix + res.message.ifEmpty { "Failed." })
                 }
             } catch (e: Exception) {
                 fail(e)
             }
             acting = false
+        }
+    }
+
+    // ---- editing on Active Staff: Transfer, Retirement / Resignation / Termination / Death Case, End Contract ----
+    var actRow by mutableStateOf<HrStaff?>(null)
+    var actKind by mutableStateOf("")
+    var xTarget by mutableStateOf("")
+    var xTargetInfo by mutableStateOf<HrPlaceName?>(null)
+    var xTargetErr by mutableStateOf("")
+    var xNotif by mutableStateOf("")
+    var xDate by mutableStateOf("")
+    var xOrder by mutableStateOf("")
+    var xRemarks by mutableStateOf("")
+
+    fun openAction(row: HrStaff, kind: String) {
+        actRow = row
+        actKind = kind
+        xTarget = ""
+        xTargetInfo = null
+        xTargetErr = ""
+        xNotif = ""
+        xDate = ""
+        xOrder = ""
+        xRemarks = ""
+    }
+
+    fun closeAction() {
+        actRow = null
+    }
+
+    /** Typing the destination EMIS: at 8 digits the school is looked up and shown (web: hrVerifyTargetEmis). */
+    fun onTargetEmis(v: String) {
+        val d = v.filter { it in '0'..'9' }.take(8)
+        xTarget = d
+        xTargetInfo = null
+        xTargetErr = ""
+        if (d.length != 8) return
+        scope.launch {
+            try {
+                val info = HrApi.schoolByEmis(d, token())
+                if (xTarget != d) return@launch
+                if (info == null) xTargetErr = "⚠ EMIS not found in Schools data." else xTargetInfo = info
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                xTargetErr = "Could not check that EMIS right now."
+            }
+        }
+    }
+
+    fun submitAction() {
+        val r = actRow ?: return
+        val kind = actKind
+        val pno = r.f("personal_no")
+        val name = r.f("name_of_teacher")
+        val who = user.name
+        val notif = xNotif.trim()
+        val date = xDate.trim()
+        if (kind == "transfer") {
+            if (xTarget.length != 8 || xTargetInfo == null) { toast(null, "Valid 8-digit EMIS required."); return }
+            if (notif.isEmpty()) { toast(null, "Notification No. required."); return }
+            if (date.isEmpty()) { toast(null, "Date is required."); return }
+            if (!dateRx.matches(date)) { toast(null, "Date must be written as YYYY-MM-DD."); return }
+            val emis = xTarget
+            confirm = HrConfirm("Confirm Transfer", "Confirm transfer of \"" + name + "\" to EMIS " + emis + "?\nNotification: " + notif + "\nJoining Date: " + date, "Transfer") {
+                runWrite("Transfer completed.", "") { HrApi.transfer(pno, emis, notif, date, who, token()) }
+            }
+        } else if (kind == "endcontract") {
+            if (date.isEmpty()) { toast(null, "Contract End Date is required."); return }
+            if (!dateRx.matches(date)) { toast(null, "Contract End Date must be written as YYYY-MM-DD."); return }
+            val order = xOrder.trim()
+            val remarks = xRemarks.trim()
+            confirm = HrConfirm("End Contract", "End contract for " + name + "?\nThey will be moved to Contract Ended Employees.", "End Contract") {
+                runWrite("Contract ended.", "") { HrApi.endContract(pno, date, order, remarks, who, token()) }
+            }
+        } else {
+            val requiresNotif = kind == "retirement" || kind == "death" || kind == "termination"
+            if (requiresNotif && notif.isEmpty()) { toast(null, "Notification No. is required."); return }
+            if (date.isNotEmpty() && !dateRx.matches(date)) { toast(null, "Effective Date must be written as YYYY-MM-DD."); return }
+            confirm = HrConfirm("Confirm " + kind, "Confirm " + kind + " for " + name + "?\nRecord will be moved out of Active Staff.", "Confirm") {
+                runWrite("Action completed.", "") { HrApi.separation(pno, kind, date, notif, who, token()) }
+            }
         }
     }
 
@@ -724,13 +808,14 @@ fun HrScreen(user: UserProfile, openWeb: (String?) -> Unit) {
     }
 
     val d = c.detail
-    if (d != null) HrDetailDialog(d) { c.detail = null }
+    if (d != null) HrDetailDialog(c, d) { c.detail = null }
     val td = c.tableDetail
     if (td != null) HrTableDetailDialog(c, c.tableHeaders, td) { c.tableDetail = null }
     if (c.panel == "retiring") HrRetiringDialog(c) { c.panel = "" }
     if (c.panel == "nohead") HrNoHeadDialog(c) { c.panel = "" }
     if (c.pickerOpen) HrPickerDialog(c)
     if (c.assignRow != null) HrAssignDialog(c)
+    if (c.actRow != null) HrActionDialog(c)
     val cf = c.confirm
     if (cf != null) {
         AlertDialog(
@@ -946,7 +1031,7 @@ private fun HrRowCard(r: HrStaff, onClick: () -> Unit) {
 }
 
 @Composable
-private fun HrDetailDialog(r: HrStaff, onClose: () -> Unit) {
+private fun HrDetailDialog(c: HrController, r: HrStaff, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
@@ -965,7 +1050,25 @@ private fun HrDetailDialog(r: HrStaff, onClose: () -> Unit) {
                         }
                     }
                 }
-                Row(Modifier.fillMaxWidth().padding(12.dp)) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (c.sheet.key == "Staff") {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { c.openAction(r, "transfer") }, enabled = !c.acting, modifier = Modifier.weight(1f)) { Text("Transfer", fontSize = 12.sp) }
+                            Button(onClick = { c.openAction(r, "retirement") }, enabled = !c.acting, modifier = Modifier.weight(1f)) { Text("Retirement", fontSize = 12.sp) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { c.openAction(r, "resignation") }, enabled = !c.acting, modifier = Modifier.weight(1f)) { Text("Resignation", fontSize = 12.sp) }
+                            Button(onClick = { c.openAction(r, "termination") }, enabled = !c.acting, modifier = Modifier.weight(1f)) { Text("Termination", fontSize = 12.sp) }
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { c.openAction(r, "death") }, enabled = !c.acting, modifier = Modifier.weight(1f)) { Text("Death Case", fontSize = 12.sp) }
+                            if (r.f("nature_of_job").trim() == "Contract") {
+                                Button(onClick = { c.openAction(r, "endcontract") }, enabled = !c.acting, modifier = Modifier.weight(1f)) { Text("End Contract", fontSize = 12.sp) }
+                            } else {
+                                Spacer(Modifier.weight(1f))
+                            }
+                        }
+                    }
                     OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close") }
                 }
             }
@@ -1270,6 +1373,93 @@ private fun HrAssignDialog(c: HrController) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { c.closeAssign() }, modifier = Modifier.weight(1f)) { Text("Cancel") }
                     Button(onClick = { c.submitAssign() }, enabled = c.aEmis.isNotEmpty() && !c.acting, modifier = Modifier.weight(1f)) { Text("Confirm") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HrActionDialog(c: HrController) {
+    val r = c.actRow ?: return
+    val kind = c.actKind
+    val titles = mapOf(
+        "transfer" to "Transfer", "retirement" to "Retirement", "resignation" to "Resignation", "termination" to "Termination",
+        "death" to "Death Case", "endcontract" to "End Contract",
+    )
+    val requiresNotif = kind == "retirement" || kind == "death" || kind == "termination"
+    Dialog(onDismissRequest = { c.closeAction() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().background(if (kind == "transfer") HBLUE else HRED).padding(14.dp)) {
+                    Text(titles[kind] ?: kind, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HPanel {
+                        Text(if (kind == "transfer") "Current Assignment" else "Staff", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Teacher: " + r.f("name_of_teacher") + " | P.No: " + r.f("personal_no"), fontSize = 13.sp)
+                        if (kind == "transfer") {
+                            Text("EMIS: " + r.f("school_emis_code") + " | Markaz: " + r.f("markaz_name"), fontSize = 13.sp)
+                        } else {
+                            Text("Designation: " + r.f("designation") + " | BPS: " + r.f("bps"), fontSize = 13.sp)
+                            if (kind == "endcontract") Text("School: " + r.f("school_name"), fontSize = 13.sp)
+                        }
+                    }
+                    if (kind == "transfer") {
+                        OutlinedTextField(
+                            value = c.xTarget, onValueChange = { c.onTargetEmis(it) }, label = { Text("Target EMIS Code (New School) *") },
+                            placeholder = { Text("8-digit EMIS") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (c.xTargetErr.isNotEmpty()) Text(c.xTargetErr, fontSize = 12.sp, color = HRED)
+                        val info = c.xTargetInfo
+                        if (info != null) {
+                            HPanel {
+                                Text("✓ New School Found", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = HGREEN)
+                                Text(info.schoolName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Text("District: " + info.district + " | Wing: " + info.wing, fontSize = 12.sp)
+                                Text("Tehsil: " + info.tehsil + " | Markaz: " + info.markaz, fontSize = 12.sp)
+                            }
+                        }
+                        OutlinedTextField(
+                            value = c.xNotif, onValueChange = { c.xNotif = it }, label = { Text("Notification No. *") },
+                            placeholder = { Text("Transfer order number") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = c.xDate, onValueChange = { c.xDate = it }, label = { Text("Date of Joining New School * (YYYY-MM-DD)") },
+                            singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        )
+                        Text("Replaces Date of Posting in Present School.", fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else if (kind == "endcontract") {
+                        OutlinedTextField(
+                            value = c.xDate, onValueChange = { c.xDate = it }, label = { Text("Contract End Date * (YYYY-MM-DD)") },
+                            singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = c.xOrder, onValueChange = { c.xOrder = it }, label = { Text("Contract End Order Number (Optional)") },
+                            placeholder = { Text("e.g. letter/order reference") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = c.xRemarks, onValueChange = { c.xRemarks = it }, label = { Text("Remarks (Optional)") },
+                            modifier = Modifier.fillMaxWidth().height(110.dp),
+                        )
+                    } else {
+                        OutlinedTextField(
+                            value = c.xNotif, onValueChange = { c.xNotif = it },
+                            label = { Text(if (requiresNotif) "Notification No. *" else "Notification No. (Optional)") },
+                            placeholder = { Text(if (requiresNotif) "Required" else "e.g. letter/order reference") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        )
+                        OutlinedTextField(
+                            value = c.xDate, onValueChange = { c.xDate = it }, label = { Text("Effective Date (YYYY-MM-DD)" + (if (requiresNotif) " *" else "")) },
+                            singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { c.closeAction() }, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                    Button(onClick = { c.submitAction() }, enabled = !c.acting, modifier = Modifier.weight(1f)) {
+                        Text(if (kind == "transfer") "Confirm Transfer" else if (kind == "endcontract") "Confirm End Contract" else "Submit " + (titles[kind] ?: kind))
+                    }
                 }
             }
         }

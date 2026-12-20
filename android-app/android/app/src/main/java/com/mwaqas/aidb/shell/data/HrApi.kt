@@ -22,6 +22,9 @@ class HrStaff(val v: Map<String, String>, val blob: String) {
 class HrResult(val ok: Boolean, val message: String)
 
 /** A school found while choosing where to post someone. */
+/** A school looked up by EMIS (name and place). */
+class HrPlaceName(val schoolName: String, val district: String, val wing: String, val tehsil: String, val markaz: String)
+
 class HrSchoolHit(val emis: String, val name: String, val tehsil: String, val district: String)
 
 class SneFilters(val district: String, val wing: String, val tehsil: String, val markaz: String, val emis: String)
@@ -584,6 +587,171 @@ object HrApi {
             }
         }
         return out
+    }
+
+    // ---- staff actions on Active Staff: Transfer, Retirement / Resignation / Termination / Death, End Contract ----
+
+    private val MONTH_NAMES = listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+    /** The web's _fromDateInput: 2026-05-12 becomes 12-May-2026 (the form the HR tables store dates in). */
+    fun fromDateInput(str: String): String {
+        if (str.isEmpty()) return ""
+        val p = str.split("-")
+        if (p.size != 3) return str
+        val m = p[1].toIntOrNull() ?: return str
+        if (m < 1 || m > 12) return str
+        return p[2] + "-" + MONTH_NAMES[m - 1] + "-" + p[0]
+    }
+
+    private fun nowIso(): String {
+        val f = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US)
+        f.timeZone = java.util.TimeZone.getTimeZone("UTC")
+        return f.format(java.util.Date())
+    }
+
+    /** Reply of an hr-gateway function call as (data, error text). */
+    private suspend fun gatewayRpcRaw(rpc: String, payload: JSONObject, token: String): Pair<Any?, String?> {
+        val body = JSONObject().put("rpc", rpc).put("payload", payload)
+        val r = AuthApi.postFunction("hr-gateway", body.toString(), token)
+        if (r.code !in 200..299) return Pair(null, errorOf(r.body, "Gateway error (" + r.code + ")"))
+        val data = try { JSONObject(r.body).opt("data") } catch (e: Exception) { null }
+        return Pair(data, null)
+    }
+
+    private suspend fun gatewayInsert(table: String, row: JSONObject, token: String): String? {
+        val body = JSONObject().put("table", table).put("operation", "insert").put("payload", row)
+        val r = AuthApi.postFunction("hr-gateway", body.toString(), token)
+        return if (r.code in 200..299) null else errorOf(r.body, "Gateway error (" + r.code + ")")
+    }
+
+    /** Empty text becomes null, like the web's _sanitizeEmpty. */
+    private fun sanitized(o: JSONObject): JSONObject {
+        val out = JSONObject()
+        val keys = o.keys()
+        while (keys.hasNext()) {
+            val k = keys.next()
+            val v = o.get(k)
+            if (v is String && v.isEmpty()) out.put(k, JSONObject.NULL) else out.put(k, v)
+        }
+        return out
+    }
+
+    private suspend fun privilegedUpdate(pno: String, updates: JSONObject, token: String): HrResult {
+        val (data, err) = gatewayRpcRaw("staff_privileged_update", JSONObject().put("p_personal_no", pno).put("p_updates", sanitized(updates)), token)
+        if (err != null) return HrResult(false, err)
+        val n = when (data) {
+            is Number -> data.toInt()
+            is Boolean -> if (data) 1 else 0
+            else -> 0
+        }
+        if (n == 0) return HrResult(false, "No staff record found for personal number \"" + pno + "\", or you're not authorized to modify it.")
+        return HrResult(true, "")
+    }
+
+    private suspend fun staffOne(pno: String, columns: String, token: String): JSONObject? {
+        val a = gatewaySelect("staff", columns, JSONObject().put("personal_no", pno), null, token)
+        return if (a.length() > 0) a.getJSONObject(0) else null
+    }
+
+    /** The school of this EMIS from the schools table (any area), or null (web: the lookup in executeTransfer). */
+    suspend fun schoolByEmis(emis: String, token: String): HrPlaceName? {
+        val r = AuthApi.get("schools?select=district,wing,tehsil,markaz,school_name&emis=eq." + DashboardApi.enc(emis) + "&limit=1", token)
+        if (r.code !in 200..299) return null
+        val a = JSONArray(r.body)
+        if (a.length() == 0) return null
+        val o = a.getJSONObject(0)
+        return HrPlaceName(o.text("school_name"), o.text("district"), o.text("wing"), o.text("tehsil"), o.text("markaz"))
+    }
+
+    /** Move an active employee to another school (web: executeTransfer). [joiningDate] is the typed YYYY-MM-DD. */
+    suspend fun transfer(pno: String, targetEmis: String, notificationNo: String, joiningDate: String, userName: String, token: String): HrResult {
+        val s = staffOne(pno, "name_of_teacher, school_emis_code, markaz_name, tehsil, district, wing, bps", token)
+            ?: return HrResult(false, "No staff record found for personal number \"" + pno + "\".")
+        val dest = schoolByEmis(targetEmis, token) ?: return HrResult(false, "EMIS \"" + targetEmis + "\" was not found in the schools list.")
+        val grade = HrExtras.jsParseInt(s.text("bps"))
+        if (grade != null) {
+            val (vac, vacErr) = gatewayRpcRaw("check_grade_vacancy", JSONObject().put("p_emis", targetEmis).put("p_grade", grade), token)
+            if (vacErr == null && vac is Boolean && !vac) return HrResult(false, "Vacant seat not available for BPS-" + grade + " at EMIS " + targetEmis + ".")
+        }
+        val joined = fromDateInput(joiningDate)
+        val updates = JSONObject()
+            .put("school_emis_code", targetEmis).put("school_name", dest.schoolName).put("markaz_name", dest.markaz)
+            .put("tehsil", dest.tehsil).put("district", dest.district).put("wing", dest.wing)
+            .put("date_of_posting_present_school", joined).put("status", "active")
+            .put("changes_made_by", userName).put("changes_made_at", nowIso())
+        val r = privilegedUpdate(pno, updates, token)
+        if (!r.ok) return r
+        try {
+            gatewayInsert(
+                "staff_events",
+                JSONObject().put("personal_no", pno).put("employee_name", s.text("name_of_teacher")).put("event_type", "transfer")
+                    .put("notification_no", notificationNo).put("effective_date", joined)
+                    .put(
+                        "details",
+                        JSONObject().put("from_emis", s.text("school_emis_code")).put("to_emis", targetEmis).put("from_markaz", s.text("markaz_name"))
+                            .put("to_markaz", dest.markaz).put("to_school", dest.schoolName),
+                    )
+                    .put("created_by", userName),
+                token,
+            )
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        }
+        return HrResult(true, "Transfer completed successfully.")
+    }
+
+    /** Retirement, Resignation, Termination or Death: moves the record out of Active Staff (web: executeStaffAction). */
+    suspend fun separation(pno: String, actionType: String, effectiveDate: String, notificationNo: String, userName: String, token: String): HrResult {
+        val newStatus = when (actionType) {
+            "retirement", "retire" -> "retired"
+            "resignation", "resign" -> "resigned"
+            "termination", "terminate" -> "terminated"
+            "death", "deceased" -> "deceased"
+            else -> actionType
+        }
+        val s = staffOne(pno, "name_of_teacher", token) ?: return HrResult(false, "No staff record found for personal number \"" + pno + "\".")
+        val r = privilegedUpdate(pno, JSONObject().put("status", newStatus).put("changes_made_by", userName).put("changes_made_at", nowIso()), token)
+        if (!r.ok) return r
+        try {
+            gatewayInsert(
+                "staff_events",
+                JSONObject().put("personal_no", pno).put("employee_name", s.text("name_of_teacher")).put("event_type", newStatus)
+                    .put("notification_no", notificationNo).put("effective_date", if (effectiveDate.isEmpty()) "" else fromDateInput(effectiveDate))
+                    .put("created_by", userName),
+                token,
+            )
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        }
+        return HrResult(true, "Action completed.")
+    }
+
+    /** End a Contract employee's contract (web: endStaffContract). */
+    suspend fun endContract(pno: String, endDate: String, orderNumber: String, remarks: String, userName: String, token: String): HrResult {
+        val s = staffOne(pno, "name_of_teacher, nature_of_job, status", token) ?: return HrResult(false, "No staff record found for personal number \"" + pno + "\".")
+        if (s.text("nature_of_job") != "Contract") return HrResult(false, "Only Contract employees can be moved to Contract Ended.")
+        if (s.text("status") != "active") return HrResult(false, "This employee is not currently active (status: " + s.text("status") + ").")
+        if (endDate.isEmpty()) return HrResult(false, "Contract End Date is required.")
+        val endText = fromDateInput(endDate)
+        val r = privilegedUpdate(
+            pno,
+            JSONObject().put("status", "contract_ended").put("contract_end_date", endText).put("contract_end_order_no", orderNumber).put("contract_end_remarks", remarks)
+                .put("changes_made_by", userName).put("changes_made_at", nowIso()),
+            token,
+        )
+        if (!r.ok) return r
+        try {
+            gatewayInsert(
+                "staff_events",
+                JSONObject().put("personal_no", pno).put("employee_name", s.text("name_of_teacher")).put("event_type", "contract_ended")
+                    .put("notification_no", orderNumber).put("effective_date", endText).put("details", JSONObject().put("remarks", remarks))
+                    .put("created_by", userName),
+                token,
+            )
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        }
+        return HrResult(true, "Contract ended. Employee moved to Contract Ended list.")
     }
 
     private val MONTHS = listOf("jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec")
