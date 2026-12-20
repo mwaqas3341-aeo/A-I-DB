@@ -475,6 +475,17 @@ private class HrController(
         }
     }
 
+    /** After a manifest "form" option changed something: refresh like any other change. */
+    fun afterManifestWrite(message: String) {
+        toast(message, null)
+        tableCache.clear()
+        cache.clear()
+        detail = null
+        tableDetail = null
+        applyFilter()
+        loadCounts()
+    }
+
     /** Runs one database change, shows the web's message, then refreshes the lists and counts. */
     private fun runWrite(okDefault: String, errorPrefix: String = "Error: ", call: suspend () -> HrResult) {
         if (acting) return
@@ -897,13 +908,13 @@ fun HrScreen(user: UserProfile, openWeb: (String?) -> Unit) {
                 TextButton(onClick = { note = Pair(null, null) }) { Text("OK") }
             }
         }
-        HrBody(c, openWeb)
+        HrBody(c, user, openWeb)
     }
 
     val d = c.detail
-    if (d != null) HrDetailDialog(c, d) { c.detail = null }
+    if (d != null) HrDetailDialog(c, d, user, openWeb) { c.detail = null }
     val td = c.tableDetail
-    if (td != null) HrTableDetailDialog(c, c.tableHeaders, td) { c.tableDetail = null }
+    if (td != null) HrTableDetailDialog(c, c.tableHeaders, td, user, openWeb) { c.tableDetail = null }
     if (c.panel == "retiring") HrRetiringDialog(c) { c.panel = "" }
     if (c.panel == "nohead") HrNoHeadDialog(c) { c.panel = "" }
     if (c.pickerOpen) HrPickerDialog(c)
@@ -937,7 +948,7 @@ fun HrScreen(user: UserProfile, openWeb: (String?) -> Unit) {
 }
 
 @Composable
-private fun HrBody(c: HrController, openWeb: (String?) -> Unit) {
+private fun HrBody(c: HrController, user: UserProfile, openWeb: (String?) -> Unit) {
     val sh = c.sheet
     val isStaff = sh.key == "Staff"
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -1013,6 +1024,10 @@ private fun HrBody(c: HrController, openWeb: (String?) -> Unit) {
                     }
                 }
             }
+        }
+
+        item {
+            ManifestActionButtons("hr", "toolbar", sh.key, emptyMap(), user, openWeb) { msg -> c.afterManifestWrite(msg) }
         }
 
         if (c.loading) {
@@ -1124,7 +1139,7 @@ private fun HrRowCard(r: HrStaff, onClick: () -> Unit) {
 }
 
 @Composable
-private fun HrDetailDialog(c: HrController, r: HrStaff, onClose: () -> Unit) {
+private fun HrDetailDialog(c: HrController, r: HrStaff, user: UserProfile, openWeb: (String?) -> Unit, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
@@ -1166,6 +1181,7 @@ private fun HrDetailDialog(c: HrController, r: HrStaff, onClose: () -> Unit) {
                             }
                         }
                     }
+                    ManifestActionButtons("hr", "row", c.sheet.key, r.v, user, openWeb) { msg -> c.afterManifestWrite(msg) }
                     OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close") }
                 }
             }
@@ -1369,7 +1385,7 @@ private fun HrTableRowCard(key: String, r: Map<String, String>, onClick: () -> U
 }
 
 @Composable
-private fun HrTableDetailDialog(c: HrController, headers: List<String>, r: Map<String, String>, onClose: () -> Unit) {
+private fun HrTableDetailDialog(c: HrController, headers: List<String>, r: Map<String, String>, user: UserProfile, openWeb: (String?) -> Unit, onClose: () -> Unit) {
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize()) {
@@ -1402,6 +1418,7 @@ private fun HrTableDetailDialog(c: HrController, headers: List<String>, r: Map<S
                     if (key == "AwaitingPosting_History" && r["_canRevert"] == "1") {
                         Button(onClick = { c.askRevertAwaiting(r) }, enabled = !c.acting, modifier = Modifier.fillMaxWidth()) { Text("Revert to Awaiting Posting") }
                     }
+                    ManifestActionButtons("hr", "row", c.sheet.key, r, user, openWeb) { msg -> c.afterManifestWrite(msg) }
                     OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close") }
                 }
             }

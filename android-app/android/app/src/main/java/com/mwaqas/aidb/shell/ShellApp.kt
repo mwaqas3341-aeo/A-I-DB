@@ -277,12 +277,17 @@ fun ShellApp(
                     }
                     composable(MODULE) { backEntry ->
                         val m = modules.firstOrNull { it.id == backEntry.arguments?.getString("id") }
-                        if (m?.id == "school-data") SchoolsScreen(user, schools, openWeb)
-                        else if (m?.id == "visit-planner") VisitPlannerScreen(user, visits, openWeb)
-                        else if (m?.id == "inspection") InspectionScreen(user, inspection, openWeb)
-                        else if (m?.id == "fund") FundScreen(user, inspection, openWeb)
-                        else if (m?.id == "hr") HrScreen(user, openWeb)
-                        else ModuleScreen(m, openWeb)
+                        Column(Modifier.fillMaxSize()) {
+                            Box(Modifier.weight(1f)) {
+                                if (m?.id == "school-data") SchoolsScreen(user, schools, openWeb)
+                                else if (m?.id == "visit-planner") VisitPlannerScreen(user, visits, openWeb)
+                                else if (m?.id == "inspection") InspectionScreen(user, inspection, openWeb)
+                                else if (m?.id == "fund") FundScreen(user, inspection, openWeb)
+                                else if (m?.id == "hr") HrScreen(user, openWeb)
+                                else ModuleScreen(m, openWeb)
+                            }
+                            if (m != null) ModuleActionsStrip(m.id, user, openWeb)
+                        }
                     }
                 }
             }

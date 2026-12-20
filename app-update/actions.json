@@ -1,0 +1,545 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-20",
+  "_readme": "Actions manifest. kind=native: coded in the app (id must be listed in NativeActions.kt). kind=web: not in the app yet - the app shows it as 'Open on web' automatically. kind=form: described here (fields + database call) and run by the app with no new build. See android-app/ACTIONS_MANIFEST.md. Validate with: node tools/validate-actions.mjs",
+  "modules": [
+    {
+      "id": "hr",
+      "title": "Staff Statement",
+      "webRoute": "hr",
+      "actions": [
+        {
+          "id": "hr.transfer",
+          "label": "Transfer",
+          "placement": "row",
+          "kind": "native",
+          "sheets": [
+            "Staff"
+          ],
+          "webHandler": "openTransferModal"
+        },
+        {
+          "id": "hr.mutual_transfer",
+          "label": "Mutual Transfer",
+          "placement": "row",
+          "kind": "native",
+          "sheets": [
+            "Staff"
+          ],
+          "webHandler": "openMutualTransferModal"
+        },
+        {
+          "id": "hr.promotion",
+          "label": "Promotion",
+          "placement": "row",
+          "kind": "native",
+          "sheets": [
+            "Staff"
+          ],
+          "webHandler": "openPromotionModal"
+        },
+        {
+          "id": "hr.retirement",
+          "label": "Retirement",
+          "placement": "row",
+          "kind": "native",
+          "sheets": [
+            "Staff"
+          ],
+          "webHandler": "openSeparationModal"
+        },
+        {
+          "id": "hr.resignation",
+          "label": "Resignation",
+          "placement": "row",
+          "kind": "native",
+          "sheets": [
+            "Staff"
+          ],
+          "webHandler": "openSeparationModal"
+        },
+        {
+          "id": "hr.termination",
+          "label": "Termination",
+          "placement": "row",
+          "kind": "native",
+          "sheets": [
+            "Staff"
+          ],
+          "webHandler": "openSeparationModal"
+        },
+        {
+          "id": "hr.death",
+          "label": "Death Case",
+          "placement": "row",
+          "kind": "native",
+          "sheets": [
+            "Staff"
+          ],
+          "webHandler": "openSeparationModal"
+        },
+        {
+          "id": "hr.end_contract",
+          "label": "End Contract",
+          "placement": "row",
+          "kind": "native",
+          "sheets": [
+            "Staff"
+          ],
+          "webHandler": "openEndContractModal"
+        },
+        {
+          "id": "hr.assign_awaiting",
+          "label": "Assign",
+          "placement": "row",
+          "kind": "native",
+          "sheets": [
+            "AwaitingPosting"
+          ],
+          "webHandler": "apOpenAssignModal"
+        },
+        {
+          "id": "hr.complete_td",
+          "label": "Complete",
+          "placement": "row",
+          "kind": "native",
+          "sheets": [
+            "TemporaryDuty"
+          ],
+          "webHandler": "tdComplete"
+        },
+        {
+          "id": "hr.cancel_td",
+          "label": "Cancel",
+          "placement": "row",
+          "kind": "native",
+          "sheets": [
+            "TemporaryDuty"
+          ],
+          "webHandler": "tdCancel"
+        },
+        {
+          "id": "hr.revert_awaiting",
+          "label": "Revert to Awaiting Posting",
+          "placement": "row",
+          "kind": "native",
+          "sheets": [
+            "AwaitingPosting_History"
+          ],
+          "webHandler": "revertHrRow"
+        },
+        {
+          "id": "hr.download_staff_statement",
+          "label": "Staff Statement",
+          "placement": "toolbar",
+          "kind": "native",
+          "sheets": [
+            "Staff"
+          ],
+          "webHandler": "downloadActiveStaff"
+        },
+        {
+          "id": "hr.download_head_teachers",
+          "label": "Head Teachers List",
+          "placement": "toolbar",
+          "kind": "native",
+          "sheets": [
+            "Staff"
+          ],
+          "webHandler": "downloadHeadTeachers"
+        },
+        {
+          "id": "hr.download_sne",
+          "label": "Download SNE",
+          "placement": "toolbar",
+          "kind": "native",
+          "sheets": [
+            "Staff"
+          ],
+          "webHandler": "downloadSNE"
+        },
+        {
+          "id": "hr.add_staff",
+          "label": "Add Staff",
+          "placement": "toolbar",
+          "kind": "web",
+          "sheets": [
+            "Staff"
+          ],
+          "webHandler": "openStaffFormModal"
+        },
+        {
+          "id": "hr.edit_record",
+          "label": "Edit Record",
+          "placement": "row",
+          "kind": "web",
+          "sheets": [
+            "Staff"
+          ],
+          "webHandler": "openStaffFormModal"
+        },
+        {
+          "id": "hr.td_from_staff",
+          "label": "Temporary Duty",
+          "placement": "row",
+          "kind": "web",
+          "sheets": [
+            "Staff"
+          ],
+          "webHandler": "openTdAssignModal"
+        },
+        {
+          "id": "hr.renew_contract",
+          "label": "Renew Contract",
+          "placement": "row",
+          "kind": "web",
+          "sheets": [
+            "ContractEnded"
+          ],
+          "webHandler": "openRenewContractModal"
+        },
+        {
+          "id": "hr.delete_row",
+          "label": "Delete",
+          "placement": "row",
+          "kind": "web",
+          "sheets": [
+            "Staff",
+            "Retirement",
+            "Resignation",
+            "Deceased",
+            "Termination",
+            "ContractEnded"
+          ],
+          "danger": true,
+          "webHandler": "confirmDeleteHrRow"
+        },
+        {
+          "id": "hr.undo_revert",
+          "label": "Undo / Revert",
+          "placement": "row",
+          "kind": "web",
+          "sheets": [
+            "Transfer_History",
+            "Promotions_History",
+            "Retirement",
+            "Resignation",
+            "Deceased",
+            "Termination",
+            "Deleted_Archive"
+          ],
+          "danger": true,
+          "webHandler": "revertHrRow"
+        },
+        {
+          "id": "hr.import_staff",
+          "label": "Import Staff (Excel)",
+          "placement": "toolbar",
+          "kind": "web",
+          "sheets": [
+            "Staff"
+          ],
+          "roles": [
+            "admin"
+          ],
+          "webRoute": "hr",
+          "note": "hr-staff-import.js"
+        },
+        {
+          "id": "hr.awaiting_excel_print",
+          "label": "Excel / Print",
+          "placement": "toolbar",
+          "kind": "web",
+          "sheets": [
+            "AwaitingPosting"
+          ],
+          "note": "awaiting-posting.js"
+        }
+      ]
+    },
+    {
+      "id": "school-data",
+      "title": "School General Data",
+      "webRoute": "school-data",
+      "actions": [
+        {
+          "id": "school-data.export_excel",
+          "label": "Export Excel",
+          "placement": "toolbar",
+          "kind": "native"
+        },
+        {
+          "id": "school-data.edit_school",
+          "label": "Edit School",
+          "placement": "row",
+          "kind": "web",
+          "note": "School edit forms are on the web portal"
+        },
+        {
+          "id": "school-data.import_schools",
+          "label": "Import Schools (Excel)",
+          "placement": "toolbar",
+          "kind": "web",
+          "webHandler": "openSchoolImportModal",
+          "roles": [
+            "admin"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "visit-planner",
+      "title": "Visit Planner",
+      "webRoute": "visit-planner",
+      "actions": [
+        {
+          "id": "visit-planner.export_excel",
+          "label": "Export Excel",
+          "placement": "toolbar",
+          "kind": "native"
+        },
+        {
+          "id": "visit-planner.edit_plan",
+          "label": "Create / Edit Plan",
+          "placement": "toolbar",
+          "kind": "web"
+        },
+        {
+          "id": "visit-planner.actual_visits",
+          "label": "Enter Actual Visits",
+          "placement": "toolbar",
+          "kind": "web",
+          "note": "visit-planner-actual.js"
+        }
+      ]
+    },
+    {
+      "id": "inspection",
+      "title": "Inspection Allowance",
+      "webRoute": "inspection-allowance",
+      "actions": [
+        {
+          "id": "inspection.my_bill",
+          "label": "My Bill",
+          "placement": "toolbar",
+          "kind": "native"
+        },
+        {
+          "id": "inspection.performance_certificate",
+          "label": "Performance Certificate",
+          "placement": "toolbar",
+          "kind": "native"
+        },
+        {
+          "id": "inspection.prepare_budget",
+          "label": "Prepare Budget",
+          "placement": "toolbar",
+          "kind": "native"
+        },
+        {
+          "id": "inspection.aeo_bills",
+          "label": "AEO Bills & Performance",
+          "placement": "toolbar",
+          "kind": "native"
+        },
+        {
+          "id": "inspection.upload_certificate",
+          "label": "Upload Certificate",
+          "placement": "toolbar",
+          "kind": "web",
+          "note": "cert-upload.js"
+        }
+      ]
+    },
+    {
+      "id": "fund",
+      "title": "FUND Records",
+      "webRoute": "fund",
+      "actions": [
+        {
+          "id": "fund.edit_opening",
+          "label": "Edit Opening Balance",
+          "placement": "row",
+          "kind": "native"
+        },
+        {
+          "id": "fund.edit_monthly",
+          "label": "Edit Monthly Totals",
+          "placement": "row",
+          "kind": "native"
+        },
+        {
+          "id": "fund.delete_txn",
+          "label": "Delete Transaction",
+          "placement": "row",
+          "kind": "native",
+          "danger": true
+        },
+        {
+          "id": "fund.bulk_import",
+          "label": "Upload NSB / FTF Excel",
+          "placement": "toolbar",
+          "kind": "native",
+          "roles": [
+            "admin"
+          ]
+        },
+        {
+          "id": "fund.download_templates",
+          "label": "Download Templates",
+          "placement": "toolbar",
+          "kind": "native"
+        },
+        {
+          "id": "fund.downloads",
+          "label": "Workbook and Archive Downloads",
+          "placement": "toolbar",
+          "kind": "native"
+        },
+        {
+          "id": "fund.drive_connect",
+          "label": "Connect Google Drive",
+          "placement": "toolbar",
+          "kind": "web",
+          "note": "needs Google sign-in in a browser"
+        }
+      ]
+    },
+    {
+      "id": "profile",
+      "title": "My Profile",
+      "webRoute": "profile",
+      "actions": [
+        {
+          "id": "profile.edit_profile",
+          "label": "Edit My Profile",
+          "placement": "toolbar",
+          "kind": "web",
+          "webHandler": "openMyProfileModal"
+        },
+        {
+          "id": "profile.change_password",
+          "label": "Change Password",
+          "placement": "toolbar",
+          "kind": "web"
+        }
+      ]
+    },
+    {
+      "id": "admin",
+      "title": "Admin Panel",
+      "webRoute": "admin",
+      "actions": [
+        {
+          "id": "admin.users",
+          "label": "Add / Edit Users",
+          "placement": "toolbar",
+          "kind": "web",
+          "webHandler": "openUserModal",
+          "roles": [
+            "admin"
+          ]
+        },
+        {
+          "id": "admin.general_lists",
+          "label": "General Lists",
+          "placement": "toolbar",
+          "kind": "web",
+          "webHandler": "openGeneralListModal",
+          "roles": [
+            "admin"
+          ]
+        },
+        {
+          "id": "admin.links_apps",
+          "label": "Links and Apps",
+          "placement": "toolbar",
+          "kind": "web",
+          "webHandler": "openLinksModal",
+          "roles": [
+            "admin"
+          ]
+        },
+        {
+          "id": "admin.portal_tools",
+          "label": "Portal Tools",
+          "placement": "toolbar",
+          "kind": "web",
+          "webHandler": "openToolModal",
+          "roles": [
+            "admin"
+          ]
+        },
+        {
+          "id": "admin.kpi_cards",
+          "label": "Dashboard Cards",
+          "placement": "toolbar",
+          "kind": "web",
+          "webHandler": "openKpiCardModal",
+          "roles": [
+            "admin"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tools",
+      "title": "Portal Tools",
+      "webRoute": "tools",
+      "actions": []
+    }
+  ],
+  "knownWebHandlers": [
+    "apConfirmAssign",
+    "apOpenAssignModal",
+    "confirmDeleteGeneralRow",
+    "confirmDeleteHrRow",
+    "confirmDeleteKpiCard",
+    "confirmDeleteLinksRow",
+    "confirmDeleteToolRow",
+    "confirmDeleteUser",
+    "confirmHrImport",
+    "confirmSchoolImport",
+    "deleteSeatRecord",
+    "downloadActiveStaff",
+    "downloadHeadTeachers",
+    "downloadHrImportTemplate",
+    "downloadNonTeachingSeatTemplate",
+    "downloadSNE",
+    "downloadSchoolImportTemplate",
+    "exportPrivateDirect",
+    "exportPrivatePdf",
+    "exportPrivateView",
+    "exportPubDirect",
+    "exportPubPdf",
+    "exportPubView",
+    "exportSeatData",
+    "openAddStaffModal",
+    "openEditModal",
+    "openEmisMismatchModal",
+    "openEndContractModal",
+    "openGeneralListModal",
+    "openHrImportModal",
+    "openKpiCardModal",
+    "openLinksModal",
+    "openMutualTransferModal",
+    "openMyProfileModal",
+    "openNoHeadModal",
+    "openPrivateModal",
+    "openPromotionModal",
+    "openPublicModal",
+    "openRenewContractModal",
+    "openRetiringModal",
+    "openSchoolImportModal",
+    "openSeatModal",
+    "openSeparationModal",
+    "openStaffFormModal",
+    "openTdAssignModal",
+    "openToolModal",
+    "openTransferModal",
+    "openUserModal",
+    "revertHrRow",
+    "tdCancel",
+    "tdComplete"
+  ]
+}

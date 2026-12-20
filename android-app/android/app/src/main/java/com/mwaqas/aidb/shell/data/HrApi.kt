@@ -527,7 +527,7 @@ object HrApi {
 
     // ---- writes (each one is a database function behind hr-gateway, exactly like the web portal's calls) ----
 
-    private suspend fun gatewayRpc(rpc: String, payload: JSONObject, token: String): HrResult {
+    suspend fun gatewayRpc(rpc: String, payload: JSONObject, token: String): HrResult {
         val body = JSONObject().put("rpc", rpc).put("payload", payload)
         val r = AuthApi.postFunction("hr-gateway", body.toString(), token)
         if (r.code !in 200..299) return HrResult(false, errorOf(r.body, "Gateway error (" + r.code + ")"))

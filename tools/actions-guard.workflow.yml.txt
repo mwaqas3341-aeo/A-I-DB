@@ -1,0 +1,14 @@
+# Copy to .github/workflows/actions-guard.yml (needs a token with the "workflow" permission to push it).
+name: Actions manifest guard
+on:
+  push:
+    paths: ['app-update/actions.json', 'js/**', 'android-app/**/NativeActions.kt', 'tools/validate-actions.mjs']
+  pull_request:
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: node tools/validate-actions.mjs --report

@@ -1,0 +1,83 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "A-I-DB actions manifest",
+  "type": "object",
+  "required": ["schemaVersion", "modules"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "updatedAt": { "type": "string" },
+    "modules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "actions"],
+        "properties": {
+          "id": { "enum": ["school-data", "visit-planner", "inspection", "fund", "hr", "tools", "profile", "admin"] },
+          "title": { "type": "string" },
+          "webRoute": { "type": "string", "description": "Where 'Open on web' goes for this module" },
+          "actions": { "type": "array", "items": { "$ref": "#/definitions/action" } }
+        }
+      }
+    },
+    "knownWebHandlers": { "type": "array", "items": { "type": "string" }, "description": "Snapshot of the web's action-like function names the guard has already seen" }
+  },
+  "definitions": {
+    "action": {
+      "type": "object",
+      "required": ["id", "label", "placement", "kind"],
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-z-]+\\.[a-z_]+$", "description": "<module>.<verb>, unique, never reused" },
+        "label": { "type": "string" },
+        "placement": { "enum": ["toolbar", "row"], "description": "toolbar = on the module screen; row = inside a record's details" },
+        "sheets": { "type": "array", "items": { "type": "string" }, "description": "Only for these lists/tabs (HR sheet keys). Empty = everywhere" },
+        "kind": { "enum": ["native", "web", "form"] },
+        "enabled": { "type": "boolean", "default": true },
+        "danger": { "type": "boolean" },
+        "roles": { "type": "array", "items": { "enum": ["admin", "aeo", "all"] } },
+        "webRoute": { "type": "string" },
+        "webHandler": { "type": "string", "description": "The web function behind it; the guard uses it to spot new web options" },
+        "note": { "type": "string" },
+        "form": { "$ref": "#/definitions/form" }
+      }
+    },
+    "form": {
+      "type": "object",
+      "required": ["title", "call"],
+      "properties": {
+        "title": { "type": "string" },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["key", "label", "type"],
+            "properties": {
+              "key": { "type": "string", "pattern": "^[a-z][a-zA-Z0-9_]*$" },
+              "label": { "type": "string" },
+              "type": { "enum": ["text", "textarea", "number", "date", "select"] },
+              "required": { "type": "boolean" },
+              "placeholder": { "type": "string" },
+              "hint": { "type": "string" },
+              "default": { "type": "string" },
+              "options": { "type": "array", "items": { "type": "string" } }
+            }
+          }
+        },
+        "confirm": {
+          "type": "object",
+          "properties": { "title": { "type": "string" }, "text": { "type": "string" }, "yes": { "type": "string" } }
+        },
+        "call": {
+          "type": "object",
+          "required": ["type", "name", "payload"],
+          "properties": {
+            "type": { "enum": ["hr-gateway-rpc", "supabase-rpc"] },
+            "name": { "type": "string" },
+            "payload": { "type": "object", "description": "Values may use {field.key}, {row.column}, {user.name}, {today}, {now}" },
+            "emptyAsNull": { "type": "boolean" }
+          }
+        },
+        "success": { "type": "string" }
+      }
+    }
+  }
+}
