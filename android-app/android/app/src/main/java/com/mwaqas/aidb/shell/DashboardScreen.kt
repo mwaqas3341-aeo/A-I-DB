@@ -76,20 +76,11 @@ fun DashboardScreen(
     openWeb: (String?) -> Unit,
 ) {
     val context = LocalContext.current
-    val openUrl: (String) -> Unit = { url ->
-        if (isOpenableUrl(url)) {
-            try {
-                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url.trim())))
-            } catch (e: Exception) {
-                // no app can open this address
-            }
-        }
-    }
+    val openUrl: (String) -> Unit = { url -> ExternalLinks.open(context, url) }
 
     val summary = ui.summary
     val summaryError = ui.summaryError
     val cardsError = ui.cardsError
-    val linksError = ui.linksError
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -136,25 +127,6 @@ fun DashboardScreen(
         // ── portal modules ──
         item { SectionTitle("Portal modules") }
         items(modules) { m -> ModuleCard(m) { onModule(m) } }
-
-        // ── links and apps ──
-        val links = ui.links
-        if (links != null) {
-            if (links.important.isNotEmpty()) {
-                item { SectionTitle("Important links") }
-                item { LinkList(links.important, openUrl) }
-            }
-            if (links.official.isNotEmpty()) {
-                item { SectionTitle("Official apps") }
-                item { LinkList(links.official, openUrl) }
-            }
-            if (links.team.isNotEmpty()) {
-                item { SectionTitle("Apps by team AEOs") }
-                item { LinkList(links.team, openUrl) }
-            }
-        } else if (linksError != null && !ui.loading) {
-            item { ErrorRow(linksError, onRefresh) }
-        }
 
         // ── news ──
         item { SectionTitle("Important news") }

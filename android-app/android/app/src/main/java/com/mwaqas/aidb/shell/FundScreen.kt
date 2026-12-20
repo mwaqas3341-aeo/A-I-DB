@@ -901,7 +901,7 @@ private fun ArchivesView(c: FundController, ctx: Context) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 6.dp)) {
                                 Button(onClick = { c.downloadArchive(a) }, enabled = !c.busy) { Text("Download as Excel", fontSize = 12.sp) }
                                 if (a.driveUrl.isNotEmpty()) OutlinedButton(onClick = {
-                                    try { ctx.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(a.driveUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) } catch (e: Exception) { }
+                                    ExternalLinks.open(ctx, a.driveUrl)
                                 }) { Text("View in Google Drive", fontSize = 12.sp) }
                             }
                         }

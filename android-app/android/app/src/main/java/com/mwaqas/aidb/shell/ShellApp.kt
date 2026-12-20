@@ -55,6 +55,10 @@ import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -142,6 +146,7 @@ fun ShellApp(
     val modules = ModuleCatalog.visibleFor(user)
     val openWeb: (String?) -> Unit = { r -> onOpenWeb(r, user.cnic) }
     val dashUi by dash.ui.collectAsStateWithLifecycle()
+    val drawerCtx = LocalContext.current
     LaunchedEffect(user.id) { dash.load(user) }
 
     BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }
@@ -150,6 +155,7 @@ fun ShellApp(
         drawerState = drawer,
         drawerContent = {
             ModalDrawerSheet {
+              Column(Modifier.verticalScroll(rememberScrollState())) {
                 DrawerHeader(user)
                 modules.forEach { m ->
                     NavigationDrawerItem(
@@ -164,6 +170,13 @@ fun ShellApp(
                     )
                 }
                 Divider(modifier = Modifier.padding(vertical = 8.dp))
+                val drawerLinks = dashUi.links
+                if (drawerLinks != null) {
+                    DrawerLinkSection("Important Links", drawerLinks.important) { scope.launch { drawer.close() }; ExternalLinks.open(drawerCtx, it) }
+                    DrawerLinkSection("Official Apps", drawerLinks.official) { scope.launch { drawer.close() }; ExternalLinks.open(drawerCtx, it) }
+                    DrawerLinkSection("Apps by Our Team AEOs", drawerLinks.team) { scope.launch { drawer.close() }; ExternalLinks.open(drawerCtx, it) }
+                    Divider(modifier = Modifier.padding(vertical = 8.dp))
+                }
                 NavigationDrawerItem(
                     label = { Text("Open the full web portal") },
                     icon = { Icon(Icons.Filled.Home, contentDescription = null) },
@@ -178,6 +191,7 @@ fun ShellApp(
                     onClick = { scope.launch { drawer.close() }; vm.signOut() },
                     modifier = Modifier.padding(horizontal = 12.dp),
                 )
+              }
             }
         },
     ) {
@@ -405,5 +419,29 @@ private fun MoreScreen(
         OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth().height(50.dp)) { Text("Close preview") }
         Spacer(Modifier.height(24.dp))
         Text("Version $versionName (native shell preview)", color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 12.sp)
+    }
+}
+
+/** A collapsed-by-default drawer section ("Important Links", "Official Apps", ...) whose entries open in the default browser. */
+@Composable
+private fun DrawerLinkSection(title: String, entries: List<com.mwaqas.aidb.shell.data.LinkItem>, onOpen: (String) -> Unit) {
+    if (entries.isEmpty()) return
+    var open by rememberSaveable(title) { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth().clickable { open = !open }.padding(horizontal = 28.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, modifier = Modifier.weight(1f), fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+        Text(if (open) "▴" else "▾", fontSize = 14.sp)
+    }
+    if (open) {
+        entries.forEach { l ->
+            Text(
+                l.name,
+                modifier = Modifier.fillMaxWidth().clickable { onOpen(l.url) }.padding(start = 44.dp, end = 28.dp, top = 9.dp, bottom = 9.dp),
+                fontSize = 13.sp,
+                color = MaterialTheme.colorScheme.secondary,
+            )
+        }
     }
 }
