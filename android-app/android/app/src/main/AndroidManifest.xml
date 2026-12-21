@@ -7,33 +7,27 @@
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
+        <!-- Old web shell (Capacitor). No longer a launcher entry: the app is the native shell below. -->
         <activity
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:name=".MainActivity"
             android:label="@string/title_activity_main"
             android:theme="@style/AppTheme.NoActionBarLaunch"
             android:launchMode="singleTask"
-            android:exported="true">
+            android:exported="false" />
+
+        <!-- The app: native Kotlin/Compose shell (launcher). -->
+        <activity
+            android:name=".shell.NativeShellActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@style/Theme.AIDB.Shell"
+            android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-
-            <!-- Return link after Google sign-in: aidb://oauth?code=... -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="aidb" android:host="oauth" />
-            </intent-filter>
         </activity>
-
-        <!-- Native Kotlin/Compose shell (Phase 2 preview). Not a launcher entry; opened from the web app. -->
-        <activity
-            android:name=".shell.NativeShellActivity"
-            android:exported="false"
-            android:theme="@style/Theme.AIDB.Shell"
-            android:windowSoftInputMode="adjustResize" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

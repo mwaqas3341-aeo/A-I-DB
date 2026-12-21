@@ -9,7 +9,7 @@ on the web shows up in the app without waiting for a new build**.
 | kind | what the app does | when to use |
 |---|---|---|
 | `native` | uses its own screen (the id must be in `NativeActions.kt`) | the option is coded in the app |
-| `web` | shows a button **"<label> — open on web ↗"** that opens that module in the web portal | a new option exists on the web and the app has no code for it yet (the default for anything new) |
+| `web` | shows a button **"<label> — open on web ↗"** that opens that module of the web portal **in Chrome** (the app itself never shows web pages) | a new option exists on the web and the app has no code for it yet (the default for anything new) |
 | `form` | the app draws the form described in the manifest and calls the named database function | the option is one form + one database call (most "Assign / Cancel / Mark as…" style changes) — **no app build needed** |
 
 An app that is older than an entry (for example the manifest says `native` but the app lacks the code) falls back to
