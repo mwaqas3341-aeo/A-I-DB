@@ -129,6 +129,9 @@ class AuthRepository private constructor(context: Context) {
         return session?.accessToken ?: throw AuthException(AuthError.SESSION_EXPIRED, "no session")
     }
 
+    /** Re-reads the signed-in user's profile (after the user edits it) so every screen shows the new values. */
+    suspend fun refreshProfile() = refreshProfileQuietly()
+
     private suspend fun refreshProfileQuietly() {
         try {
             val u = profile ?: return

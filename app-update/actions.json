@@ -414,14 +414,8 @@
           "id": "profile.edit_profile",
           "label": "Edit My Profile",
           "placement": "toolbar",
-          "kind": "web",
+          "kind": "native",
           "webHandler": "openMyProfileModal"
-        },
-        {
-          "id": "profile.change_password",
-          "label": "Change Password",
-          "placement": "toolbar",
-          "kind": "web"
         }
       ]
     },

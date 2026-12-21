@@ -36,6 +36,7 @@ object NativeActions {
         "fund.bulk_import",
         "fund.download_templates",
         "fund.downloads",
+        "profile.edit_profile",
         // END-IDS
     )
 }

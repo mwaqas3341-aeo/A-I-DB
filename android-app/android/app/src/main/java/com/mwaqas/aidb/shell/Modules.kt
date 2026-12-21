@@ -40,7 +40,7 @@ object ModuleCatalog {
         ModuleItem("visit-planner", "Visit Planner", "Monthly school visit plans and actual visits", "visit-planner", Icons.Filled.DateRange, ModuleStatus.READ_ONLY),
         ModuleItem("fund", "FUND Records", "NSB and FTF financial records", "fund", Icons.Filled.ShoppingCart, ModuleStatus.NATIVE),
         ModuleItem("tools", "Portal Tools", "Utilities and data helpers", "tools", Icons.Filled.Build),
-        ModuleItem("profile", "My Profile", "Account details and password", "profile", Icons.Filled.AccountCircle),
+        ModuleItem("profile", "My Profile", "Edit your details and CNIC login", "profile", Icons.Filled.AccountCircle, ModuleStatus.NATIVE),
         ModuleItem("admin", "Admin Panel", "Users, cards, links and settings", "admin", Icons.Filled.Settings, adminOnly = true),
     )
 

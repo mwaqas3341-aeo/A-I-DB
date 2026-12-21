@@ -284,6 +284,7 @@ fun ShellApp(
                                 else if (m?.id == "inspection") InspectionScreen(user, inspection, openWeb)
                                 else if (m?.id == "fund") FundScreen(user, inspection, openWeb)
                                 else if (m?.id == "hr") HrScreen(user, openWeb)
+                                else if (m?.id == "profile") ProfileScreen(user)
                                 else ModuleScreen(m, openWeb)
                             }
                             if (m != null) ModuleActionsStrip(m.id, user, openWeb)
