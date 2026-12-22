@@ -163,6 +163,7 @@ function apRenderTable() {
       <td>${escHtmlAp(staff.designation || '')}</td>
       <td>${escHtmlAp(staff.bps != null ? String(staff.bps) : '')}</td>
       <td><span class="ap-status-badge ap-status-${r.status}">${AP_STATUS_LABELS[r.status] || r.status}</span></td>
+      <td>${escHtmlAp(r.previous_school_emis || '')}</td>
       <td>${escHtmlAp(r.previous_school_name || '')}</td>
       <td>${escHtmlAp(r.previous_tehsil || '')}</td>
       <td>${escHtmlAp(r.previous_markaz || '')}</td>
@@ -194,7 +195,7 @@ function apRenderTable() {
       <table class="data-table">
         <thead><tr>
           <th>Employee Name</th><th>Personal No.</th><th>CNIC</th><th>Designation</th><th>Grade</th>
-          <th>Current Status</th><th>Previous School</th><th>Previous Tehsil</th><th>Previous Markaz</th>
+          <th>Current Status</th><th>Previous EMIS</th><th>Previous School</th><th>Previous Tehsil</th><th>Previous Markaz</th>
           <th>Previous District</th><th>Date Entered</th><th>Reason</th><th>Remarks</th><th>Action</th>
         </tr></thead>
         <tbody>${bodyRows}</tbody>
@@ -239,6 +240,7 @@ function apExportExcel() {
       'Designation':         staff.designation || '',
       'Grade':               staff.bps || '',
       'Current Status':      r.status === 'awaiting' ? 'Awaiting Posting' : 'Assigned',
+      'Previous EMIS':       r.previous_school_emis || '',
       'Previous School':     r.previous_school_name || '',
       'Previous Tehsil':     r.previous_tehsil || '',
       'Previous Markaz':     r.previous_markaz || '',

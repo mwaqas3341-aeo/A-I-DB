@@ -888,6 +888,7 @@ async function _awaitingPostingSheetRows() {
       'Designation':       s.designation || '',
       'BPS':               s.bps != null ? String(s.bps) : '',
       'Status':            r.status === 'on_temporary_duty' ? 'On Temporary Duty' : 'Awaiting Posting',
+      'Previous EMIS':     r.previous_school_emis || '',
       'Previous School':   r.previous_school_name || '',
       'Previous Tehsil':   r.previous_tehsil || '',
       'Previous Markaz':   r.previous_markaz || '',
@@ -899,12 +900,13 @@ async function _awaitingPostingSheetRows() {
       _canAssign:          true,
       'PERSONAL NO.':      r.personal_no || '',
       'NAME OF TEACHER':   s.name_of_teacher || '',
+      'SCHOOL EMIS CODE':  r.previous_school_emis || '',
       'District':          r.previous_district || '', 'Wing': r.previous_wing || '',
       'Tehsil':            r.previous_tehsil || '',    'MARKAZ NAME': r.previous_markaz || '',
     };
   });
   const headers = ['Employee Name', 'Personal No', 'CNIC', 'Designation', 'BPS', 'Status',
-    'Previous School', 'Previous Tehsil', 'Previous Markaz', 'Previous District', 'Entry Date', 'Reason', 'Remarks'];
+    'Previous EMIS', 'Previous School', 'Previous Tehsil', 'Previous Markaz', 'Previous District', 'Entry Date', 'Reason', 'Remarks'];
   return { headers, rows };
 }
 
