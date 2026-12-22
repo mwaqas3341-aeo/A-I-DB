@@ -11,6 +11,7 @@ object NativeActions {
         // BEGIN-IDS
         "hr.transfer",
         "hr.mutual_transfer",
+        "hr.transfer_in",
         "hr.promotion",
         "hr.retirement",
         "hr.resignation",

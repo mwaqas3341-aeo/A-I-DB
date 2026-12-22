@@ -500,6 +500,7 @@ private class HrController(
                     assignRow = null
                     tableDetail = null
                     actRow = null
+                    tiOpen = false
                     detail = null
                     acting = false
                     applyFilter()
@@ -685,6 +686,102 @@ private class HrController(
             confirm = HrConfirm("Confirm " + kind, "Confirm " + kind + " for " + name + "?\nRecord will be moved out of Active Staff.", "Confirm") {
                 runWrite("Action completed.", "") { HrApi.separation(pno, kind, date, notif, who, token()) }
             }
+        }
+    }
+
+    // ---- Transfer In: receive an employee posted anywhere into a school of your own area (web: openTransferInModal) ----
+    var tiOpen by mutableStateOf(false)
+    var tiPno by mutableStateOf("")
+    var tiStaff by mutableStateOf<HrStaff?>(null)
+    var tiMsg by mutableStateOf("")
+    var tiBusy by mutableStateOf(false)
+
+    fun openTransferIn() {
+        tiOpen = true
+        tiPno = ""
+        tiStaff = null
+        tiMsg = ""
+        tiBusy = false
+        xTarget = ""
+        xTargetInfo = null
+        xTargetErr = ""
+        xNotif = ""
+        xDate = ""
+    }
+
+    fun closeTransferIn() {
+        tiOpen = false
+    }
+
+    fun findTransferInStaff() {
+        val p = tiPno.trim()
+        tiStaff = null
+        xTarget = ""
+        xTargetInfo = null
+        xTargetErr = ""
+        if (!dateRxEightDigits.matches(p)) { tiMsg = "Enter the 8-digit Personal No."; return }
+        if (tiBusy) return
+        tiBusy = true
+        tiMsg = "Searching…"
+        scope.launch {
+            try {
+                val s = HrApi.transferInLookup(p, token())
+                if (s == null) {
+                    tiMsg = "No staff record found for personal number " + p + "."
+                } else {
+                    tiStaff = s
+                    tiMsg = ""
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                tiMsg = "Lookup failed: " + (e.message ?: "Unknown error")
+            }
+            tiBusy = false
+        }
+    }
+
+    private val dateRxEightDigits = Regex("^\\d{8}$")
+
+    /** Typing the new school's EMIS: at 8 digits the school is shown. The server refuses a school outside the user's own area. */
+    fun onTransferInEmis(v: String) {
+        val d = v.filter { it in '0'..'9' }.take(8)
+        xTarget = d
+        xTargetInfo = null
+        xTargetErr = ""
+        if (d.length != 8) return
+        scope.launch {
+            try {
+                val info = HrApi.schoolByEmis(d, token())
+                if (xTarget != d) return@launch
+                if (info == null) xTargetErr = "⚠ EMIS not found in Schools data." else xTargetInfo = info
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                xTargetErr = "Could not check that EMIS right now."
+            }
+        }
+    }
+
+    fun submitTransferIn() {
+        val s = tiStaff ?: return
+        val tInfo = xTargetInfo
+        val notif = xNotif.trim()
+        val date = xDate.trim()
+        if (s.f("status") != "active") { toast(null, "Only active employees can be transferred in (status: " + s.f("status") + ")."); return }
+        if (xTarget.length != 8) { toast(null, "Valid 8-digit EMIS code is required."); return }
+        if (tInfo == null) { toast(null, "⚠ EMIS not found in Schools data."); return }
+        if (notif.isEmpty()) { toast(null, "Notification No. is required."); return }
+        if (date.isEmpty()) { toast(null, "Date of joining is required."); return }
+        if (!dateRx.matches(date)) { toast(null, "Date must be written as YYYY-MM-DD."); return }
+        val emis = xTarget
+        val pno = s.f("personal_no")
+        val who = user.name
+        val from = s.f("school_name").ifEmpty { s.f("school_emis_code") }
+        confirm = HrConfirm(
+            "Confirm Transfer In",
+            "Confirm Transfer In of \"" + s.f("name_of_teacher") + "\"\n← From: " + from + "\n→ New EMIS: " + emis + " (" + tInfo.schoolName.ifEmpty { tInfo.markaz } + ")\n→ Notification: " + notif + "\n→ Joining Date: " + date,
+            "Transfer In",
+        ) {
+            runWrite("Transfer In completed.") { HrApi.transferIn(pno, emis, notif, date, who, token()) }
         }
     }
 
@@ -920,6 +1017,7 @@ fun HrScreen(user: UserProfile, openWeb: (String?) -> Unit) {
     if (c.pickerOpen) HrPickerDialog(c)
     if (c.assignRow != null) HrAssignDialog(c)
     if (c.actRow != null) HrActionDialog(c)
+    if (c.tiOpen) HrTransferInDialog(c)
     val cf = c.confirm
     if (cf != null) {
         AlertDialog(
@@ -1020,6 +1118,7 @@ private fun HrBody(c: HrController, user: UserProfile, openWeb: (String?) -> Uni
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(onClick = { c.startHeadDownload() }, enabled = c.loaded && !c.downloading) { Text("Head Teachers List", fontSize = 12.sp) }
+                        Button(onClick = { c.openTransferIn() }, enabled = !c.acting) { Text("Transfer In", fontSize = 12.sp) }
                         if (c.downloading) CircularProgressIndicator(Modifier.width(18.dp).height(18.dp), strokeWidth = 2.dp)
                     }
                 }
@@ -1358,7 +1457,7 @@ private fun HrPickerDialog(c: HrController) {
 private fun tableLines(key: String, r: Map<String, String>): List<String> {
     fun j(vararg keys: String): String = keys.map { r[it] ?: "" }.filter { it.isNotEmpty() }.joinToString(" · ")
     return when (key) {
-        "AwaitingPosting" -> listOf(j("Personal No", "Designation", "BPS"), j("Status", "Reason"), j("Previous School", "Entry Date"), j("Previous Markaz", "Previous Tehsil"))
+        "AwaitingPosting" -> listOf(j("Personal No", "Designation", "BPS"), j("Status", "Reason"), j("Previous School", "Entry Date"), j("Previous EMIS", "Previous Markaz", "Previous Tehsil"))
         "TemporaryDuty" -> listOf(j("Personal No", "Designation"), j("Original School"), "→ " + (r["Temporary School"] ?: ""), j("Start Date", "Till Date", "Order Number"))
         "Transfer_History" -> listOf(j("Event Type", "Effective Date", "Notification No"), j("From EMIS", "To EMIS"), j("To School"), j("Changes Made by", "Time"))
         "Promotions_History" -> listOf(j("Old Designation", "New Designation"), j("Old BPS", "New BPS", "Effective Date"), j("Notification No"), j("Changes Made by", "Time"))
@@ -1487,6 +1586,73 @@ private fun HrAssignDialog(c: HrController) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { c.closeAssign() }, modifier = Modifier.weight(1f)) { Text("Cancel") }
                     Button(onClick = { c.submitAssign() }, enabled = c.aEmis.isNotEmpty() && !c.acting, modifier = Modifier.weight(1f)) { Text("Confirm") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HrTransferInDialog(c: HrController) {
+    val s = c.tiStaff
+    val isActive = s != null && s.f("status") == "active"
+    Dialog(onDismissRequest = { c.closeTransferIn() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().background(HBLUE).padding(14.dp)) {
+                    Text("Transfer In", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    OutlinedTextField(
+                        value = c.tiPno, onValueChange = { c.tiPno = it.filter { ch -> ch in '0'..'9' }.take(8) }, label = { Text("Employee Personal No. *") },
+                        placeholder = { Text("8-digit Personal No.") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Button(onClick = { c.findTransferInStaff() }, enabled = !c.tiBusy) { Text("Find", fontSize = 12.sp) }
+                    if (c.tiMsg.isNotEmpty()) Text(c.tiMsg, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        "The employee can be posted anywhere. Only the new school must be in your jurisdiction.",
+                        fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (s != null) {
+                        HPanel {
+                            Text("Current Assignment", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("Employee: " + s.f("name_of_teacher") + " | P.No: " + s.f("personal_no"), fontSize = 13.sp)
+                            Text("Designation: " + s.f("designation") + " | BPS: " + s.f("bps"), fontSize = 13.sp)
+                            Text("EMIS: " + s.f("school_emis_code") + " | School: " + s.f("school_name"), fontSize = 13.sp)
+                            Text("Markaz: " + s.f("markaz_name") + " | Tehsil: " + s.f("tehsil") + " | District: " + s.f("district"), fontSize = 13.sp)
+                        }
+                        if (!isActive) {
+                            Text("Only active employees can be transferred in (status: " + s.f("status") + ").", fontSize = 12.sp, color = HRED)
+                        } else {
+                            OutlinedTextField(
+                                value = c.xTarget, onValueChange = { c.onTransferInEmis(it) }, label = { Text("New School EMIS Code (in your jurisdiction) *") },
+                                placeholder = { Text("8-digit EMIS code") }, singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                            if (c.xTargetErr.isNotEmpty()) Text(c.xTargetErr, fontSize = 12.sp, color = HRED)
+                            val info = c.xTargetInfo
+                            if (info != null) {
+                                HPanel {
+                                    Text("✓ New School Found", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = HGREEN)
+                                    Text(info.schoolName, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("Tehsil: " + info.tehsil + " | Markaz: " + info.markaz, fontSize = 12.sp)
+                                }
+                            }
+                            OutlinedTextField(
+                                value = c.xNotif, onValueChange = { c.xNotif = it }, label = { Text("Notification No. *") },
+                                placeholder = { Text("Transfer order / notification number") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            )
+                            OutlinedTextField(
+                                value = c.xDate, onValueChange = { c.xDate = it }, label = { Text("Date of Joining New School * (YYYY-MM-DD)") },
+                                singleLine = true, modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { c.closeTransferIn() }, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                    Button(onClick = { c.submitTransferIn() }, enabled = !c.acting && isActive, modifier = Modifier.weight(1f)) { Text("Confirm Transfer In") }
                 }
             }
         }

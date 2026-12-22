@@ -29,6 +29,16 @@
           "webHandler": "openMutualTransferModal"
         },
         {
+          "id": "hr.transfer_in",
+          "label": "Transfer In",
+          "placement": "toolbar",
+          "kind": "native",
+          "sheets": [
+            "Staff"
+          ],
+          "webHandler": "openTransferInModal"
+        },
+        {
           "id": "hr.promotion",
           "label": "Promotion",
           "placement": "row",
@@ -530,6 +540,7 @@
     "openStaffFormModal",
     "openTdAssignModal",
     "openToolModal",
+    "openTransferInModal",
     "openTransferModal",
     "openUserModal",
     "revertHrRow",

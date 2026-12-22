@@ -1,6 +1,6 @@
 # A-I-DB Android app — progress, plan and working rules
 
-Last updated: 17 December 2026. This file is the single place that says what is done, what is in
+Last updated: 22 December 2026. This file is the single place that says what is done, what is in
 progress, what remains, which methods are used and what was decided. **Update it in the same commit as every
 Android change.**
 
@@ -90,6 +90,7 @@ Native: read-only ☐   writes ☐   downloads ☐   uploads ☐   tested on pho
 ```
 
 ## 6. Change log (newest first)
+- 22 Dec 2026 — Web changes mirrored: **Transfer In** native in Staff Statement (button next to Head Teachers List; find the employee by Personal No. in any area through `staff_by_personal_no_privileged`, then new school EMIS, notification no., joining date; saved by `staff_transfer_in_privileged` through hr-gateway, which allows only a school inside the user's own area, checks the vacant seat, closes an open Awaiting Posting entry and writes a transfer event marked transfer-in). Awaiting Posting now has the **Previous EMIS** column (list, details, `SCHOOL EMIS CODE` field) like the web. Manifest: `hr.transfer_in` (native) added; `openTransferInModal` listed. AEO staff need no EMIS: Add Staff / Edit Record still open the web form (kind web), where EMIS is now optional for an AEO and the area is typed by hand. Build result to be confirmed from GitHub Actions.
 - 21 Dec 2026 — My Profile native with editing: Personal No., Full Name, CNIC (login ID, 13 digits), Email, Designation; jurisdiction read-only. Same checks and messages as the web; a changed CNIC goes through the same admin function (hyper-action updateCnic) so the sign-in account stays in step, then the saved row is read back to prove it changed. The web has no password-change screen, so none was added; the manifest entry for it was removed.
 - 20 Dec 2026 — The app is now native from the first screen: the native shell is the launcher (the old web shell is no longer an entry point and its aidb://oauth link is removed). Every "open on web" (menu entry, manifest option, full portal, Fund Drive connect) opens Chrome on the web portal at #route (default browser if Chrome is missing); the app stays open. Users sign in once natively after this update. Still inside the app but not shown as web pages: the hidden page that draws Inspection Allowance PDFs (bill, certificate, budget letter) with the portal's own code — replacing it with native PDF drawing is the last step to remove the web files from the app.
 - 20 Dec 2026 — Actions manifest: `app-update/actions.json` (+ schema, `tools/validate-actions.mjs`, `NativeActions.kt`, doc `ACTIONS_MANIFEST.md`). New web options now appear in the app without a build: as "open on web" buttons (kind web) or as app-drawn forms that call a database function (kind form). The app reads the manifest from the website at start and caches it. Every module screen has a collapsed "More options on the web portal" strip; Staff Statement shows per-record and per-list options. The guard script flags web functions that are not in the manifest.

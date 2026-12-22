@@ -480,6 +480,7 @@ object HrApi {
                             o.text("id"), o.text("personal_no"), o.text("status"), o.text("reason"), o.text("remarks"), o.text("entry_date"),
                             o.text("previous_school_name"), o.text("previous_tehsil"), o.text("previous_markaz"), o.text("previous_district"), o.text("previous_wing"),
                             st?.text("name_of_teacher") ?: "", st?.text("cnic") ?: "", st?.text("designation") ?: "", st?.text("bps") ?: "",
+                            previousEmis = o.text("previous_school_emis"),
                         ),
                     )
                 }
@@ -701,6 +702,31 @@ object HrApi {
             if (e is kotlinx.coroutines.CancellationException) throw e
         }
         return HrResult(true, "Transfer completed successfully.")
+    }
+
+    /** Transfer In, step 1: find the employee by Personal No. in any area (web: lookupStaffForTransferIn). Null when there is no such record. */
+    suspend fun transferInLookup(pno: String, token: String): HrStaff? {
+        val (data, err) = gatewayRpcRaw("staff_by_personal_no_privileged", JSONObject().put("p_personal_nos", JSONArray().put(pno)), token)
+        if (err != null) throw Exception(err)
+        if (data is JSONArray && data.length() > 0) {
+            val o = data.getJSONObject(0)
+            val m = LinkedHashMap<String, String>()
+            for (k in listOf("personal_no", "name_of_teacher", "designation", "bps", "status", "school_emis_code", "school_name", "markaz_name", "tehsil", "district", "wing")) {
+                m[k] = o.text(k)
+            }
+            return HrStaff(m, "")
+        }
+        return null
+    }
+
+    /**
+     * Transfer In, step 2 (web: executeTransferIn): the employee may be posted anywhere, the new school must be in the user's own area.
+     * The gateway looks the school up and checks the area; the database function checks the vacant seat and writes the history event.
+     */
+    suspend fun transferIn(pno: String, targetEmis: String, notificationNo: String, joiningDate: String, userName: String, token: String): HrResult {
+        val payload = JSONObject().put("p_personal_no", pno).put("p_target_emis", targetEmis)
+            .put("p_notification_no", notificationNo).put("p_joining_date", joiningDate).put("p_caller_name", userName)
+        return gatewayRpc("staff_transfer_in_privileged", payload, token)
     }
 
     /** Retirement, Resignation, Termination or Death: moves the record out of Active Staff (web: executeStaffAction). */

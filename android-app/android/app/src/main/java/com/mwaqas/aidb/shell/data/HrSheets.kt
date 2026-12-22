@@ -18,6 +18,7 @@ class HrApRow(
     val id: String, val personalNo: String, val status: String, val reason: String, val remarks: String, val entryDate: String,
     val previousSchoolName: String, val previousTehsil: String, val previousMarkaz: String, val previousDistrict: String, val previousWing: String,
     val name: String, val cnic: String, val designation: String, val bps: String,
+    val previousEmis: String = "",
 )
 
 /** A staff_temporary_duty row with its embedded staff record. */
@@ -233,6 +234,7 @@ object HrSheets {
             m["Designation"] = r.designation
             m["BPS"] = r.bps
             m["Status"] = if (r.status == "on_temporary_duty") "On Temporary Duty" else "Awaiting Posting"
+            m["Previous EMIS"] = r.previousEmis
             m["Previous School"] = r.previousSchoolName
             m["Previous Tehsil"] = r.previousTehsil
             m["Previous Markaz"] = r.previousMarkaz
@@ -247,11 +249,12 @@ object HrSheets {
             m["Wing"] = r.previousWing
             m["Tehsil"] = r.previousTehsil
             m["MARKAZ NAME"] = r.previousMarkaz
+            m["SCHOOL EMIS CODE"] = r.previousEmis
             rows.add(m)
         }
         val headers = listOf(
             "Employee Name", "Personal No", "CNIC", "Designation", "BPS", "Status",
-            "Previous School", "Previous Tehsil", "Previous Markaz", "Previous District", "Entry Date", "Reason", "Remarks",
+            "Previous EMIS", "Previous School", "Previous Tehsil", "Previous Markaz", "Previous District", "Entry Date", "Reason", "Remarks",
         )
         return HrTableData(headers, rows)
     }
