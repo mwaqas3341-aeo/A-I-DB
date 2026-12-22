@@ -144,6 +144,25 @@ function sfmEnsureTargetSchoolCache(callback) {
 }
 
 // ---------- EMIS live-lookup ----------
+// AEOs are office-level posts: no school EMIS. Their District / Wing /
+// Tehsil / Markaz are typed in by hand instead of coming from a school.
+function sfmIsAeo() {
+  var d = ((document.getElementById('sf_designation') || {}).value || '').trim().toUpperCase();
+  return d === 'AEO' || d === 'AREA EDUCATION OFFICER';
+}
+
+function sfmApplyAeoMode() {
+  var aeo = sfmIsAeo() && sfmMode !== 'view';
+  ['sf_district','sf_wing','sf_tehsil','sf_markaz'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.readOnly = !aeo;
+    el.classList.toggle('sfm-readonly', !aeo);
+  });
+  var emisEl = document.getElementById('sf_emis');
+  if (emisEl) emisEl.placeholder = sfmIsAeo() ? 'Not required for AEO' : '8-digit EMIS code';
+}
+
 function sfmOnEmisInput() {
   var emis     = (document.getElementById('sf_emis').value || '').trim();
   var badge    = document.getElementById('sfm_emisBadge');
@@ -157,10 +176,13 @@ function sfmOnEmisInput() {
   errEl.textContent  = '';
   emisInp.classList.remove('valid', 'invalid');
 
-  ['sf_schoolName','sf_markaz','sf_district','sf_wing','sf_tehsil'].forEach(function(id) {
-    var el = document.getElementById(id);
-    if (el) el.value = '';
-  });
+  // An AEO with no EMIS keeps the District/Wing/Tehsil/Markaz typed by hand.
+  if (!(sfmIsAeo() && emis.length === 0)) {
+    ['sf_schoolName','sf_markaz','sf_district','sf_wing','sf_tehsil'].forEach(function(id) {
+      var el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+  }
 
   if (emis.length === 0) return;
 
@@ -726,7 +748,11 @@ function sfmValidate() {
 
   var emis = v('sf_emis');
   if (!emis) {
-    e('sf_emis', 'sfe_emis', 'EMIS Code is required.');
+    if (!sfmIsAeo()) {
+      e('sf_emis', 'sfe_emis', 'EMIS Code is required.');
+    } else if (!v('sf_district') || !v('sf_wing') || !v('sf_tehsil')) {
+      e('sf_emis', 'sfe_emis', 'AEO: enter District, Wing and Tehsil (EMIS is not required).');
+    }
   } else if (!/^\d{8}$/.test(emis)) {
     e('sf_emis', 'sfe_emis', 'Must be exactly 8 digits.');
   } else if (!sfmEmisMap[emis.toLowerCase()]) {
@@ -843,6 +869,7 @@ function refreshDesignationOptions(callback) {
         }
       }
       sfmDesignationsLoaded = true;
+      sfmApplyAeoMode();
       if (callback) callback();
     })
     .withFailureHandler(function() { if (callback) callback(); })
@@ -954,6 +981,9 @@ function openStaffFormModal(mode, row) {
 
   sfmPopulateForm(row);
   sfmSetInputsDisabled(mode === 'view');
+  var _dsg = document.getElementById('sf_designation');
+  if (_dsg) _dsg.onchange = sfmApplyAeoMode;
+  sfmApplyAeoMode();
 
   modal.classList.remove('hidden');
   document.getElementById('staffForm').scrollTop = 0;
