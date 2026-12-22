@@ -3067,6 +3067,9 @@
         <button id="addStaffBtn" class="hr-btn-success" onclick="openStaffFormModal('add', null)">
           <span class="material-icons-round">add</span> Add New Staff
         </button>
+        <button id="transferInBtn" class="hr-btn-success" onclick="openTransferInModal()">
+          <span class="material-icons-round">login</span> Transfer In
+        </button>
         <button class="btn-import-data" onclick="openHrImportModal()">
           <i class="bi bi-cloud-arrow-up-fill"></i> Update Data (Excel/CSV)
         </button>
@@ -3320,6 +3323,15 @@
     <button class="close-btn" onclick="closeTransferModal()">&times;</button>
     <h3 style="margin-bottom:20px;">🔄 Transfer Staff</h3>
     <div id="transferModalBody"></div>
+  </div>
+</div>
+
+<!-- Transfer In Modal -->
+<div id="transferInModal" class="modal hidden">
+  <div class="modal-content" style="max-width:540px">
+    <button class="close-btn" onclick="closeTransferInModal()">&times;</button>
+    <h3 style="margin-bottom:20px;">📥 Transfer In</h3>
+    <div id="transferInModalBody"></div>
   </div>
 </div>
 

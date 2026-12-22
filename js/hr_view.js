@@ -206,6 +206,8 @@ function hrGoToSheet(sheetName, btnEl) {
   document.getElementById('hrPageTitle').textContent    = meta.title;
   document.getElementById('hrPageSubtitle').textContent = meta.sub;
   document.getElementById('addStaffBtn').style.display  = hrCurrentSheetView === 'Staff' ? 'inline-flex' : 'none';
+  var _tiBtn = document.getElementById('transferInBtn');
+  if (_tiBtn) _tiBtn.style.display = hrCurrentSheetView === 'Staff' ? 'inline-flex' : 'none';
   document.getElementById('hrSummaryCards').style.display = hrCurrentSheetView === 'Staff' ? '' : 'none';
   // Staff Statement / SNE / Head Teachers List only make sense for
   // the full Active Staff roster — keep them out of every other

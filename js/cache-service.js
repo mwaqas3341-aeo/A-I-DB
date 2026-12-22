@@ -61,6 +61,7 @@
     deleteStaffRow      : ['loadSheetForClient'],
     executeTransfer     : ['loadSheetForClient'],
     executeMutualTransfer : ['loadSheetForClient'],
+    executeTransferIn   : ['loadSheetForClient'],
     executePromotion    : ['loadSheetForClient'],
     executeStaffAction  : ['loadSheetForClient'],
     endStaffContract    : ['loadSheetForClient'],

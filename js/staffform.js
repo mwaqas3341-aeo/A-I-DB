@@ -1300,6 +1300,198 @@ function closeTransferModal() {
 }
 
 // ══════════════════════════════════════════════════════════════════
+//  TRANSFER IN
+// ──────────────────────────────────────────────────────────────────
+//  An AEO receives an employee who is posted anywhere (the previous
+//  AEO may never have transferred them out). The source is looked up
+//  across all jurisdictions by Personal No.; the destination school
+//  must be inside the acting user's OWN jurisdiction — enforced here
+//  (sfmEmisMap is jurisdiction-scoped), in executeTransferIn, and in
+//  the staff_transfer_in_privileged database function.
+// ══════════════════════════════════════════════════════════════════
+var tiStaff      = null;
+var tiSubmitting = false;
+
+window.openTransferInModal = function() {
+  tiStaff = null;
+  tiSubmitting = false;
+  sfmEnsureSchoolCache(function() {
+    document.getElementById('transferInModalBody').innerHTML =
+      '<div class="transfer-step">' +
+        '<label>Employee Personal No. <span style="color:var(--danger)">*</span></label>' +
+        '<div style="display:flex;gap:8px;">' +
+          '<input type="text" id="ti_personalNo" placeholder="8-digit Personal No." maxlength="8" inputmode="numeric" style="flex:1" onkeydown="if(event.key===\'Enter\'){tiFind();}">' +
+          '<button type="button" class="primary-btn" id="ti_findBtn" onclick="tiFind()">🔍 Find</button>' +
+        '</div>' +
+        '<div class="transfer-err" id="tie_pno"></div>' +
+        '<div class="transfer-hint">The employee can be posted anywhere. Only the new school must be in your jurisdiction.</div>' +
+      '</div>' +
+      '<div id="ti_found"></div>';
+    document.getElementById('transferInModal').classList.remove('hidden');
+  });
+};
+
+function tiFind() {
+  var pno = (document.getElementById('ti_personalNo').value || '').trim();
+  var err = document.getElementById('tie_pno');
+  err.textContent = '';
+  document.getElementById('ti_found').innerHTML = '';
+  tiStaff = null;
+  if (!/^\d{8}$/.test(pno)) { err.textContent = 'Enter the 8-digit Personal No.'; return; }
+  var btn = document.getElementById('ti_findBtn');
+  if (btn) btn.disabled = true;
+  google.script.run
+    .withFailureHandler(function(e) {
+      if (btn) btn.disabled = false;
+      err.textContent = 'Lookup failed: ' + (e && e.message ? e.message : 'Unknown error');
+    })
+    .withSuccessHandler(function(res) {
+      if (btn) btn.disabled = false;
+      if (!res || !res.success) { err.textContent = (res && res.error) || 'Employee not found.'; return; }
+      tiStaff = res.staff;
+      tiRenderFound();
+    })
+    .lookupStaffForTransferIn({ personalNo: pno }, getUserPayload());
+}
+
+function tiRenderFound() {
+  var s = tiStaff;
+  var notActive = s.status && s.status !== 'active';
+  document.getElementById('ti_found').innerHTML =
+    '<div class="transfer-info-box">' +
+      '<strong>📋 Current Assignment</strong>' +
+      '<div><b>Employee:</b> ' + escHtml(s.name_of_teacher || '') + ' &nbsp;|&nbsp; <b>P.No:</b> ' + escHtml(s.personal_no || '') + '</div>' +
+      '<div><b>Designation:</b> ' + escHtml(s.designation || '—') + ' &nbsp;|&nbsp; <b>BPS:</b> ' + escHtml(String(s.bps == null ? '—' : s.bps)) + '</div>' +
+      '<div><b>EMIS:</b> ' + escHtml(s.school_emis_code || '—') + ' &nbsp;|&nbsp; <b>School:</b> ' + escHtml(s.school_name || '—') + '</div>' +
+      '<div><b>Markaz:</b> ' + escHtml(s.markaz_name || '—') + ' &nbsp;|&nbsp; <b>Tehsil:</b> ' + escHtml(s.tehsil || '—') + ' &nbsp;|&nbsp; <b>District:</b> ' + escHtml(s.district || '—') + '</div>' +
+    '</div>' +
+    (notActive
+      ? '<div class="transfer-err" style="display:block;margin-top:10px;">Only active employees can be transferred in (status: ' + escHtml(s.status) + ').</div>'
+      : '<hr class="transfer-divider">' +
+        '<div class="transfer-step">' +
+          '<label>New School EMIS Code (in your jurisdiction) <span style="color:var(--danger)">*</span></label>' +
+          '<input type="text" id="ti_targetEmis" placeholder="8-digit EMIS code" maxlength="8" inputmode="numeric" oninput="tiOnTargetEmis()">' +
+          '<div class="transfer-err" id="tie_emis"></div>' +
+          '<div id="ti_newSchoolInfo" class="transfer-info-box hidden" style="margin-top:8px"></div>' +
+        '</div>' +
+        '<div class="transfer-step">' +
+          '<label>Notification No. <span style="color:var(--danger)">*</span></label>' +
+          '<input type="text" id="ti_notifNo" placeholder="Transfer order / notification number">' +
+          '<div class="transfer-err" id="tie_notif"></div>' +
+        '</div>' +
+        '<div class="transfer-step">' +
+          '<label>Date of Joining New School <span style="color:var(--danger)">*</span></label>' +
+          '<input type="date" id="ti_joiningDate" onclick="smartDatePickerClick(this)">' +
+          '<div class="transfer-err" id="tie_date"></div>' +
+        '</div>' +
+        '<div style="display:flex;gap:10px;justify-content:flex-end;margin-top:18px;">' +
+          '<button type="button" class="primary-btn" id="tiSubmitBtn" onclick="tiSubmit()">✅ Confirm Transfer In</button>' +
+          '<button type="button" class="secondary-btn" onclick="closeTransferInModal()">Cancel</button>' +
+        '</div>');
+}
+
+function tiOnTargetEmis() {
+  var el = document.getElementById('ti_targetEmis');
+  var emis = (el.value || '').trim();
+  var errEl = document.getElementById('tie_emis');
+  var info = document.getElementById('ti_newSchoolInfo');
+  info.classList.add('hidden');
+  errEl.textContent = '';
+  el.classList.remove('invalid', 'valid');
+  if (!/^\d{8}$/.test(emis)) return;
+  var found = sfmEmisMap[emis.toLowerCase()];
+  if (!found) {
+    errEl.textContent = '⚠ This EMIS is not in your jurisdiction.';
+    el.classList.add('invalid');
+    return;
+  }
+  el.classList.add('valid');
+  info.classList.remove('hidden');
+  info.innerHTML =
+    '<strong>✓ New School Found</strong>' +
+    '<div><b>School:</b> ' + escHtml(found.s || '') + '</div>' +
+    '<div><b>Tehsil:</b> ' + escHtml(found.t || '') + ' &nbsp;|&nbsp; <b>Markaz:</b> ' + escHtml(found.m || '') + '</div>';
+}
+
+async function tiSubmit() {
+  if (tiSubmitting || !tiStaff) return;
+  var targetEmis  = (document.getElementById('ti_targetEmis').value || '').trim();
+  var notifNo     = (document.getElementById('ti_notifNo').value || '').trim();
+  var joiningDate = (document.getElementById('ti_joiningDate').value || '').trim();
+  var ok = true;
+  ['tie_emis','tie_notif','tie_date'].forEach(function(id) { document.getElementById(id).textContent = ''; });
+
+  if (!/^\d{8}$/.test(targetEmis)) {
+    document.getElementById('tie_emis').textContent = 'Valid 8-digit EMIS code is required.'; ok = false;
+  } else if (!sfmEmisMap[targetEmis.toLowerCase()]) {
+    document.getElementById('tie_emis').textContent = '⚠ This EMIS is not in your jurisdiction.'; ok = false;
+  }
+  if (!notifNo)     { document.getElementById('tie_notif').textContent = 'Notification No. is required.'; ok = false; }
+  if (!joiningDate) { document.getElementById('tie_date').textContent = 'Date of joining is required.'; ok = false; }
+  if (!ok) { showToast('Please fix the highlighted errors before confirming.', 'warning'); return; }
+
+  var bps = parseInt(tiStaff.bps, 10);
+  if (!isNaN(bps)) {
+    try {
+      var vac = await hrGateway.checkGradeVacancy(targetEmis, bps);
+      if (!vac.error && vac.data === false) {
+        showToast('Vacant seat not available for BPS-' + bps + ' at EMIS ' + targetEmis + '.', 'error');
+        return;
+      }
+    } catch (e) { /* fail open — the database function checks again */ }
+  }
+
+  var newSchool = sfmEmisMap[targetEmis.toLowerCase()];
+  if (!confirm(
+    'Confirm Transfer In of "' + (tiStaff.name_of_teacher || '') + '"\n' +
+    '← From: ' + (tiStaff.school_name || tiStaff.school_emis_code || '—') + '\n' +
+    '→ New EMIS: ' + targetEmis + ' (' + (newSchool.s || newSchool.m) + ')\n' +
+    '→ Notification: ' + notifNo + '\n' +
+    '→ Joining Date: ' + joiningDate
+  )) return;
+
+  tiSubmitting = true;
+  var btn = document.getElementById('tiSubmitBtn');
+  if (btn) btn.disabled = true;
+  showLoading();
+  function finishUI() { tiSubmitting = false; if (btn) btn.disabled = false; hideLoading(); }
+
+  google.script.run
+    .withFailureHandler(function(err) {
+      finishUI();
+      showToast('Transfer In failed: ' + (err && err.message ? err.message : 'Unknown error'), 'error');
+    })
+    .withSuccessHandler(function(res) {
+      finishUI();
+      try {
+        if (res && res.success) {
+          showToast(res.message || 'Transfer In completed.', 'success');
+          closeTransferInModal();
+          if (typeof hrInvalidateCache === 'function') hrInvalidateCache('Staff');
+          if (typeof applyHrFilter === 'function') applyHrFilter();
+        } else {
+          showToast('Error: ' + (res && res.error || 'Unknown error'), 'error');
+        }
+      } catch (uiErr) {
+        closeTransferInModal();
+        showToast('Saved, but the view could not refresh automatically. Please click Apply Filter.', 'warning');
+      }
+    })
+    .executeTransferIn({
+      personalNo:     tiStaff.personal_no,
+      targetEmis:     targetEmis,
+      notificationNo: notifNo,
+      newJoiningDate: joiningDate
+    }, getUserPayload());
+}
+
+function closeTransferInModal() {
+  document.getElementById('transferInModal').classList.add('hidden');
+  tiStaff = null;
+  tiSubmitting = false;
+}
+
+// ══════════════════════════════════════════════════════════════════
 //  MUTUAL TRANSFER MODAL
 // ──────────────────────────────────────────────────────────────────
 //  Step 1: pick a target EMIS (the OTHER school in the swap) and look

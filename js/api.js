@@ -69,6 +69,7 @@ const hrGateway = {
   staffByPersonalNoPrivileged: (p_personal_nos) => _hrGatewayCall({ rpc: 'staff_by_personal_no_privileged', payload: { p_personal_nos } }),
   staffMutualTransferPrivileged: (p_personal_no_a, p_personal_no_b, p_updates_a, p_updates_b) =>
     _hrGatewayCall({ rpc: 'staff_mutual_transfer_privileged', payload: { p_personal_no_a, p_personal_no_b, p_updates_a, p_updates_b } }),
+  staffTransferInPrivileged: (params) => _hrGatewayCall({ rpc: 'staff_transfer_in_privileged', payload: params }),
   revertAwaitingPostingAssignment: (p_event_id) => _hrGatewayCall({ rpc: 'revert_awaiting_posting_assignment', payload: { p_event_id } }),
   assignAwaitingStaffToSchool: (p_awaiting_id, p_target_emis, p_order_number, p_order_date) =>
     _hrGatewayCall({ rpc: 'assign_awaiting_staff_to_school', payload: { p_awaiting_id, p_target_emis, p_order_number, p_order_date } }),
@@ -2529,6 +2530,57 @@ async function apiCall(action, payload) {
     // silently narrowed to the acting officer's own jurisdiction by
     // the `staff` table's SELECT RLS policy (see the big comment on
     // _checkedUpdate above for why that policy exists).
+    // Transfer In — an AEO receives an employee who is posted ANYWHERE
+    // (the old AEO may never have transferred them out). Source is
+    // unrestricted; the destination school must be inside the acting
+    // user's own jurisdiction (checked here AND again inside the
+    // staff_transfer_in_privileged database function).
+    case 'lookupStaffForTransferIn': {
+      const p = Array.isArray(payload) ? payload[0] : payload;
+      const pno = String(p?.personalNo || '').trim();
+      if (!/^\d{8}$/.test(pno)) return { success: false, error: 'Enter the 8-digit Personal No.' };
+      const { data: rows, error } = await hrGateway.staffByPersonalNoPrivileged([pno]);
+      if (error) return { success: false, error: error.message };
+      const s = (rows || [])[0];
+      if (!s) return { success: false, error: `No staff record found for personal number ${pno}.` };
+      return { success: true, staff: {
+        personal_no: s.personal_no, name_of_teacher: s.name_of_teacher, designation: s.designation,
+        bps: s.bps, status: s.status, school_emis_code: s.school_emis_code, school_name: s.school_name,
+        markaz_name: s.markaz_name, tehsil: s.tehsil, district: s.district, wing: s.wing,
+      } };
+    }
+
+    case 'executeTransferIn': {
+      const p = Array.isArray(payload) ? payload[0] : payload;
+      const pno = String(p?.personalNo || '').trim();
+      const targetEmis = String(p?.targetEmis || '').trim();
+      const notifNo = String(p?.notificationNo || '').trim();
+      const joining = String(p?.newJoiningDate || '').trim();
+      if (!pno) return { success: false, error: 'Missing employee personal number.' };
+      if (!targetEmis) return { success: false, error: 'Missing destination EMIS.' };
+      if (!notifNo) return { success: false, error: 'Notification No. is required.' };
+      if (!joining) return { success: false, error: 'Date of joining is required.' };
+
+      const { data: dest } = await _sb.from('schools')
+        .select('district, wing, tehsil, markaz, school_name')
+        .eq('emis', targetEmis).maybeSingle();
+      if (!dest) return { success: false, error: `EMIS "${targetEmis}" was not found in the schools list.` };
+
+      // The destination must be inside the user's own jurisdiction (admins:
+      // any). hr-gateway enforces this (including secondary schools
+      // allocated to AEOs) and takes the school details from its own tables.
+
+      const { data: res, error } = await hrGateway.staffTransferInPrivileged({
+        p_personal_no: pno, p_target_emis: targetEmis, p_school_name: dest.school_name,
+        p_school_district: dest.district, p_school_wing: dest.wing, p_school_tehsil: dest.tehsil,
+        p_school_markaz: dest.markaz, p_notification_no: notifNo, p_joining_date: joining,
+        p_caller_name: user?.name || '',
+      });
+      if (error) return { success: false, error: error.message };
+      if (!res || res.success === false) return { success: false, error: (res && res.message) || 'Transfer In failed.' };
+      return { success: true, message: res.message || 'Transfer In completed successfully.' };
+    }
+
     case 'getMutualTransferCandidates': {
       const p = Array.isArray(payload) ? payload[0] : payload;
       const emis = (p?.emis || p?.targetEmis || '').toString().trim();
