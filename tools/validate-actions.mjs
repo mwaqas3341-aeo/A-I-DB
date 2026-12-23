@@ -14,7 +14,7 @@ const errors = [];
 const warnings = [];
 const err = (m) => errors.push(m);
 
-const MODULES = ['school-data', 'visit-planner', 'inspection', 'fund', 'hr', 'tools', 'profile', 'admin'];
+const MODULES = ['school-data', 'visit-planner', 'inspection', 'fund', 'hr', 'tools', 'profile', 'admin', 'private-reg-report'];
 const KINDS = ['native', 'web', 'form'];
 const PLACEMENTS = ['toolbar', 'row'];
 const FIELD_TYPES = ['text', 'textarea', 'number', 'date', 'select'];

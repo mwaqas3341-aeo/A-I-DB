@@ -216,7 +216,7 @@
       <p><b>Subject: ${caseName} of ${ph(val('prrSchool'), 'School Name')}, ${ph(val('prrAddress'), 'Address')}</b></p>
       <p>The case for ${what} of ${ph(val('prrSchool'), 'School Name')}, ${ph(val('prrAddress'), 'Address')}, is submitted herewith. The position of the attached documents is as under:</p>
       <table border="1" cellspacing="0" cellpadding="3" width="100%"><tr><th>Sr.</th><th>Document</th><th>Attached / Not Attached</th><th>Remarks</th></tr>${rows}</table>
-      <p><b>Building detail:</b> ${val('prrRoof') === 'Other' ? ph(val('prrRoofOther'), 'building details') : ph(val('prrRoof') && 'The building roof is ' + val('prrRoof') + '.', 'roof type')}</p>
+      <p style="margin-top:12px"><b>Building detail:</b> ${val('prrRoof') === 'Other' ? ph(val('prrRoofOther'), 'building details') : ph(val('prrRoof') && 'The building roof is ' + val('prrRoof') + '.', 'roof type')}</p>
       <p>${safe} ${vent} ${use}</p>
       ${visitText}
       ${findings ? `<p>${findings}</p>` : ''}

@@ -38,6 +38,8 @@ object NativeActions {
         "fund.download_templates",
         "fund.downloads",
         "profile.edit_profile",
+        "private-reg-report.download_word",
+        "private-reg-report.print",
         // END-IDS
     )
 }

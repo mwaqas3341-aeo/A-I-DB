@@ -112,3 +112,4 @@ Native: read-only ☐   writes ☐   downloads ☐   uploads ☐   tested on pho
 - 15 Dec 2026 — School General Data lists + Export Excel; Visit Planner (read-only); Inspection Allowance read-only; modules open web directly.
 - 23 Dec 2026 — Private School Reports: new web module (js/private-reg-report.js) and its native screen PrivateReportScreen.kt (same labels, checklist rules, Word .doc and popup; Print / Save PDF). Drafts are kept per device. Awaiting phone test.
 - 23 Dec 2026 — Private School Reports: jurisdiction filter with choose-or-type school name, any number of visits with remarks, building map question removed (web and native).
+- 23 Dec 2026 — Private School Reports added to app-update/actions.json (two native actions); spacing under the documents table fixed (web and native). Sample New and Renewal documents checked.

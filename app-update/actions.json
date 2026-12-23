@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-20",
+  "updatedAt": "2026-12-23",
   "_readme": "Actions manifest. kind=native: coded in the app (id must be listed in NativeActions.kt). kind=web: not in the app yet - the app shows it as 'Open on web' automatically. kind=form: described here (fields + database call) and run by the app with no new build. See android-app/ACTIONS_MANIFEST.md. Validate with: node tools/validate-actions.mjs",
   "modules": [
     {
@@ -491,6 +491,33 @@
       "title": "Portal Tools",
       "webRoute": "tools",
       "actions": []
+    },
+    {
+      "id": "private-reg-report",
+      "title": "Private School Reports",
+      "webRoute": "private-reg-report",
+      "actions": [
+        {
+          "id": "private-reg-report.download_word",
+          "label": "Download report (Word)",
+          "placement": "toolbar",
+          "kind": "native",
+          "roles": [
+            "aeo"
+          ],
+          "webHandler": "wordReport"
+        },
+        {
+          "id": "private-reg-report.print",
+          "label": "Print / Save PDF",
+          "placement": "toolbar",
+          "kind": "native",
+          "roles": [
+            "aeo"
+          ],
+          "webHandler": "printReport"
+        }
+      ]
     }
   ],
   "knownWebHandlers": [
