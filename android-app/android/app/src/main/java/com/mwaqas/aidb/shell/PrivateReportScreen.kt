@@ -51,7 +51,7 @@ private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replac
 @Composable
 fun PrivateReportScreen(user: UserProfile) {
     val ctx = LocalContext.current
-    val repo = remember { AuthRepository(ctx.applicationContext as Application) }
+    val repo = remember { AuthRepository.get(ctx.applicationContext as Application) }
     val scope = rememberCoroutineScope()
     val prefs = remember { ctx.getSharedPreferences("private_report", Context.MODE_PRIVATE) }
     val key = "draft_" + user.id
