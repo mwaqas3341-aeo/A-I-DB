@@ -154,6 +154,7 @@
       items.push({ label: 'Inspection Allowance', icon: 'file-earmark-medical-fill', route: 'inspection-allowance', kids: ia });
 
       items.push({ label: 'Visit Planner', icon: 'calendar2-week-fill', route: 'visit-planner' });
+      items.push({ label: 'Private School Reports', icon: 'building-check', route: 'private-reg-report' });
       items.push({
         label: 'FUND Records', icon: 'cash-coin', route: 'fund', kids: [
           { label: 'NSB', icon: 'bank2', route: 'fund-nsb' },

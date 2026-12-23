@@ -279,6 +279,13 @@
               <div class="mc-arrow" style="color:#435E91"><i class="bi bi-arrow-right-circle-fill"></i> Open</div>
             </a>
 
+            <a class="module-card" data-aeo-only="1" href="#private-reg-report" data-route="private-reg-report" onclick="return topNavLinkClick(event, 'private-reg-report')">
+              <i class="bi bi-building-check mc-icon" style="color:#7c3aed"></i>
+              <div class="mc-title">Private School Reports</div>
+              <div class="mc-desc">New registration &amp; renewal reports</div>
+              <div class="mc-arrow" style="color:#7c3aed"><i class="bi bi-arrow-right-circle-fill"></i> Open</div>
+            </a>
+
             <a class="module-card" data-aeo-only="1" href="#fund" data-route="fund" onclick="return topNavLinkClick(event, 'fund')">
               <i class="bi bi-cash-coin mc-icon" style="color:#0369a1"></i>
               <div class="mc-title">FUND Record Management</div>
@@ -460,6 +467,20 @@
           <i class="bi bi-arrow-left"></i> Back to Main Dashboard
         </button>
         <div id="vpRoot"></div>
+      </div>
+    </div>
+  </div>
+
+  <div id="privRegReportView" class="app-view">
+    <div class="dashboard-layout">
+      <div class="dashboard-main" style="flex:0 0 100%;max-width:100%">
+        <div class="dash-heading">
+          <i class="bi bi-building-check" style="color:#7c3aed"></i> Private School Registration Reports
+        </div>
+        <button class="btn-back-kpi" onclick="switchGlobalTab('homeView', null)">
+          <i class="bi bi-arrow-left"></i> Back to Main Dashboard
+        </button>
+        <div id="prrRoot"></div>
       </div>
     </div>
   </div>
@@ -3836,6 +3857,7 @@
   <script src="js/visit-planner-excel.js"></script>
   <script src="js/visit-planner.js"></script>
   <script src="js/visit-planner-actual.js"></script>
+  <script src="js/private-reg-report.js"></script>
   <script src="js/column-picker.js"></script>
   <script src="js/cert-bundle.js"></script>
   <script src="js/school-export.js"></script>
