@@ -124,6 +124,9 @@
     const used = !['', 'no'].includes(val('prrUse'));
     $('prrUseBox').style.display = used ? '' : 'none';
     $('prrUseOther').parentElement.style.display = val('prrUse') === 'Other' ? '' : 'none';
+    const unsafe = val('prrSafe') === 'no', rec = $('prrRec');
+    if (unsafe) rec.value = 'no';
+    [...rec.options].forEach(o => { o.disabled = unsafe && o.value !== 'no'; });
     $('prrUCBox').style.display = $('prrUC').checked ? '' : 'none';
     save();
   }

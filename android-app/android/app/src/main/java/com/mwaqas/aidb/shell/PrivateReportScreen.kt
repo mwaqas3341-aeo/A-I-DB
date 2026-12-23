@@ -68,6 +68,7 @@ fun PrivateReportScreen(user: UserProfile) {
     fun v(k: String) = (form[k] ?: "").trim()
     fun put(vararg p: Pair<String, String>) {
         form = form + p
+        if (form["safe"] == "no") form = form + ("rec" to "no")
         prefs.edit().putString(key, JSONObject(form).toString()).apply()
     }
     val isNew = v("type") != "renewal"
@@ -275,7 +276,8 @@ Markaz ${ph("markaz", "Markaz")}, Tehsil ${ph("tehsil", "Tehsil")}<br>District $
             } else Text("N/A")
         }
         Field("extra", "Other office-specific document (optional)"); Field("extraR", "Status / remarks")
-        Choice("rec", "Recommendation (can be edited in Word)", RECS)
+        Choice("rec", "Recommendation (can be edited in Word)", if (v("safe") == "no") RECS.filter { it.first == "no" } else RECS)
+        if (v("safe") == "no") Text("Locked because the building is marked not safe.", color = MaterialTheme.colorScheme.error)
         Button(onClick = { download() }, modifier = Modifier.fillMaxWidth()) { Text("Download report (Word)") }
         OutlinedButton(onClick = { print() }, modifier = Modifier.fillMaxWidth()) { Text("Print / Save PDF") }
         TextButton(onClick = {
