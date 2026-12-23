@@ -282,6 +282,7 @@ fun ShellApp(
                                 if (m?.id == "school-data") SchoolsScreen(user, schools, openWeb)
                                 else if (m?.id == "visit-planner") VisitPlannerScreen(user, visits, openWeb)
                                 else if (m?.id == "inspection") InspectionScreen(user, inspection, openWeb)
+                                else if (m?.id == "private-reg-report") PrivateReportScreen(user)
                                 else if (m?.id == "fund") FundScreen(user, inspection, openWeb)
                                 else if (m?.id == "hr") HrScreen(user, openWeb)
                                 else if (m?.id == "profile") ProfileScreen(user)

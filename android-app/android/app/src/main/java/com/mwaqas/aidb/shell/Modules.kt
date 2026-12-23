@@ -5,6 +5,7 @@ import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Person
@@ -38,6 +39,7 @@ object ModuleCatalog {
         ModuleItem("hr", "Staff Statement", "Teaching and non-teaching staff records", "hr", Icons.Filled.Person, ModuleStatus.READ_ONLY),
         ModuleItem("inspection", "Inspection Allowance", "Bills, performance certificates and budgets", "inspection-allowance", Icons.Filled.CheckCircle, ModuleStatus.READ_ONLY),
         ModuleItem("visit-planner", "Visit Planner", "Monthly school visit plans and actual visits", "visit-planner", Icons.Filled.DateRange, ModuleStatus.READ_ONLY),
+        ModuleItem("private-reg-report", "Private School Reports", "New registration and renewal reports", "private-reg-report", Icons.Filled.Edit, ModuleStatus.NATIVE),
         ModuleItem("fund", "FUND Records", "NSB and FTF financial records", "fund", Icons.Filled.ShoppingCart, ModuleStatus.NATIVE),
         ModuleItem("tools", "Portal Tools", "Utilities and data helpers", "tools", Icons.Filled.Build),
         ModuleItem("profile", "My Profile", "Edit your details and CNIC login", "profile", Icons.Filled.AccountCircle, ModuleStatus.NATIVE),
