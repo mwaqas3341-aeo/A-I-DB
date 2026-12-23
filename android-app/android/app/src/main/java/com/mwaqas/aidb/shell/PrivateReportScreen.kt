@@ -19,9 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.mwaqas.aidb.shell.auth.AuthApi
 import com.mwaqas.aidb.shell.auth.AuthRepository
 import com.mwaqas.aidb.shell.auth.UserProfile
-import com.mwaqas.aidb.shell.data.DashboardApi
 import com.mwaqas.aidb.shell.data.SchoolsExport
-import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Calendar
@@ -52,7 +50,6 @@ private fun esc(s: String) = s.replace("&", "&amp;").replace("<", "&lt;").replac
 fun PrivateReportScreen(user: UserProfile) {
     val ctx = LocalContext.current
     val repo = remember { AuthRepository.get(ctx.applicationContext as Application) }
-    val scope = rememberCoroutineScope()
     val prefs = remember { ctx.getSharedPreferences("private_report", Context.MODE_PRIVATE) }
     val key = "draft_" + user.id
     fun defaults() = mapOf(
@@ -60,16 +57,14 @@ fun PrivateReportScreen(user: UserProfile) {
         "desig" to (user.designation ?: "Assistant Education Officer"),
         "markaz" to (user.markaz ?: ""), "tehsil" to (user.tehsil ?: ""), "district" to (user.district ?: ""),
         "office" to listOfNotNull(user.tehsil, user.district).filter { it.isNotBlank() }.joinToString(", "),
-        "map" to "same", "rec" to "yes",
+        "rec" to "yes", "fd" to (user.district ?: ""), "ft" to (user.tehsil ?: ""), "fm" to (user.markaz ?: ""),
     )
     var form by remember {
         val saved = prefs.getString(key, null)
         mutableStateOf(if (saved == null) defaults() else JSONObject(saved).let { o -> o.keys().asSequence().associateWith { o.getString(it) } })
     }
-    var hits by remember { mutableStateOf(listOf<JSONObject>()) }
+    var schools by remember { mutableStateOf(listOf<JSONObject>()) }
     var message by remember { mutableStateOf("") }
-    var find by remember { mutableStateOf("") }
-
     fun v(k: String) = (form[k] ?: "").trim()
     fun put(vararg p: Pair<String, String>) {
         form = form + p
@@ -90,20 +85,15 @@ fun PrivateReportScreen(user: UserProfile) {
             "<tr><td>${i + 1}</td><td>${esc(item.first)}</td><td>$status</td><td>${if (on) esc(v("r$i")) else ""}</td></tr>"
         }.joinToString("")
         if (v("extra").isNotEmpty()) rows += "<tr><td>16</td><td>${esc(v("extra"))}</td><td colspan=\"2\">${esc(v("extraR"))}</td></tr>"
-        val visits = listOfNotNull(
-            v("v1").takeIf { it.isNotEmpty() }?.let { "initial safety visit on $it" },
-            v("v2").takeIf { it.isNotEmpty() }?.let { "follow-up visit(s) on ${esc(it)}" },
-            v("v3").takeIf { it.isNotEmpty() }?.let { "${if (isNew) "registration" else "renewal"} verification visit on $it" },
-        ).joinToString(", ")
+        val count = v("visits").toIntOrNull() ?: 1
+        val visitText = (0 until count).filter { v("vd$it").isNotEmpty() || v("vr$it").isNotEmpty() }.joinToString("") {
+            "<p>The undersigned visited the school" + (if (v("vd$it").isEmpty()) "" else " on " + v("vd$it")) + "." +
+                (if (v("vr$it").isEmpty()) "" else " Remarks: " + esc(v("vr$it"))) + "</p>"
+        }
         val building = if (!uc) "" else "The building is under construction or has pending works" +
             (if (v("pct").isEmpty()) "" else " (${esc(v("pct"))}% complete)") +
             (if (v("works").isEmpty()) "" else ": ${esc(v("works"))}") + "."
-        val findings = listOf(
-            if (visits.isEmpty()) "" else "The undersigned conducted the $visits.",
-            building,
-            if (v("map") == "changed") "The building map has changed and a revised map is required." else "",
-            esc(v("notes")),
-        ).filter { it.isNotEmpty() }.joinToString(" ")
+        val findings = listOf(building, esc(v("notes"))).filter { it.isNotEmpty() }.joinToString(" ")
         val action = when (v("rec")) {
             "no" -> "In view of the above, the case for $what is not recommended."
             "visit" -> "It is requested that a detailed physical inspection be carried out by the Deputy District Education Officer (Convener, Registration Committee) before a decision on the case."
@@ -120,6 +110,7 @@ School Education Department, Government of Punjab</p>
 <p><b>Subject: $caseName</b></p>
 <p>The case for $what of ${ph("school", "School Name")}, ${ph("address", "Address")}, is submitted herewith. The position of the attached documents is as under:</p>
 <table border="1" cellspacing="0" cellpadding="3" width="100%"><tr><th>Sr.</th><th>Document</th><th>Attached / Not Attached</th><th>Remarks</th></tr>$rows</table>
+$visitText
 ${if (findings.isEmpty()) "" else "<p>$findings</p>"}
 <p>$action</p>
 <p class="r" style="margin-top:60px">${ph("name", "Name")}<br>${ph("desig", "Designation")}<br>
@@ -149,22 +140,25 @@ Markaz ${ph("markaz", "Markaz")}, Tehsil ${ph("tehsil", "Tehsil")}<br>District $
         web.loadDataWithBaseURL(null, document(), "text/html", "utf-8", null)
     }
 
-    fun search() {
-        val q = find.trim()
-        if (q.length < 2) { message = "Type at least 2 letters of the school name."; return }
-        scope.launch {
-            try {
-                val like = DashboardApi.enc("*" + q.replace(Regex("[*%_]"), " ") + "*")
-                val res = AuthApi.get("private_schools?select=school_name,physical_address,markaz_name,tehsil,district&school_name=ilike.$like&limit=20", repo.accessToken())
+    LaunchedEffect(user.id) {
+        try {
+            val all = mutableListOf<JSONObject>()
+            var from = 0
+            while (true) {
+                val res = AuthApi.get("private_schools?select=school_name,physical_address,markaz_name,tehsil,district&order=school_name&limit=1000&offset=$from", repo.accessToken())
                 if (res.code !in 200..299) throw Exception("HTTP ${res.code}")
                 val a = JSONArray(res.body)
-                hits = (0 until a.length()).map { a.getJSONObject(it) }
-                message = if (hits.isEmpty()) "No match. Type the details below." else ""
-            } catch (e: Exception) {
-                message = "Search failed: ${e.message}"
+                for (i in 0 until a.length()) all.add(a.getJSONObject(i))
+                if (a.length() < 1000) break
+                from += 1000
             }
+            schools = all
+        } catch (e: Exception) {
+            message = "School list not loaded, type the name. ${e.message}"
         }
     }
+
+    fun col(s: JSONObject, n: String) = if (s.isNull(n)) "" else s.optString(n)
 
     @Composable
     fun Field(k: String, label: String) = OutlinedTextField(form[k] ?: "", { put(k to it) }, label = { Text(label) }, modifier = Modifier.fillMaxWidth())
@@ -190,24 +184,47 @@ Markaz ${ph("markaz", "Markaz")}, Tehsil ${ph("tehsil", "Tehsil")}<br>District $
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Choice("type", "Case type", listOf("new" to "New Registration", "renewal" to "Renewal Registration"))
-        OutlinedTextField(find, { find = it }, label = { Text("Fill from Private Schools record") }, modifier = Modifier.fillMaxWidth())
-        OutlinedButton(onClick = { search() }) { Text("Search") }
-        hits.forEach { s ->
-            fun g(n: String) = if (s.isNull(n)) "" else s.optString(n)
-            TextButton(onClick = {
-                put("school" to g("school_name"), "address" to g("physical_address"), "markaz" to g("markaz_name"), "tehsil" to g("tehsil"), "district" to g("district"))
-                hits = emptyList()
-            }) { Text("${g("school_name")} (${g("markaz_name")})") }
+        Text("Find the school (filters the name suggestions)", style = MaterialTheme.typography.titleMedium)
+        var list = schools
+        listOf(Triple("fd", "district", "Filter: District"), Triple("ft", "tehsil", "Filter: Tehsil"), Triple("fm", "markaz_name", "Filter: Markaz")).forEach { (k, column, label) ->
+            val options = list.map { col(it, column) }.filter { it.isNotEmpty() }.distinct().sorted()
+            val selected = options.firstOrNull { it.equals(v(k), ignoreCase = true) }
+            var open by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth()) { Text("$label: ${selected ?: "All"}") }
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+                    (listOf("") + options).forEach { o ->
+                        DropdownMenuItem(text = { Text(o.ifEmpty { "All" }) }, onClick = { put(k to o); open = false })
+                    }
+                }
+            }
+            if (selected != null) list = list.filter { col(it, column) == selected }
+        }
+        Field("school", "School name (choose or type)")
+        val typed = v("school")
+        if (typed.length >= 2 && list.none { col(it, "school_name") == typed }) {
+            list.filter { col(it, "school_name").contains(typed, ignoreCase = true) }.take(8).forEach { s ->
+                TextButton(onClick = { put("school" to col(s, "school_name"), "address" to col(s, "physical_address")) }) {
+                    Text("${col(s, "school_name")} (${col(s, "markaz_name")})")
+                }
+            }
         }
         if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
-        Field("school", "School name"); Field("address", "Address"); Field("ref", "Diary / Ref No.")
+        Field("address", "Address"); Field("ref", "Diary / Ref No.")
         DateField("date", "Report date")
         Field("office", "Deputy DEO office (tehsil / district)"); Field("markaz", "Markaz"); Field("tehsil", "Tehsil"); Field("district", "District")
         Field("name", "Your name"); Field("desig", "Designation")
-        DateField("v1", "Initial safety visit")
-        Field("v2", "Follow-up visit(s): dates, comma separated")
-        DateField("v3", "Registration / renewal visit")
-        Choice("map", "Building map", listOf("same" to "Unchanged", "changed" to "Changed (revised map needed)"))
+        Text("Visits", style = MaterialTheme.typography.titleMedium)
+        val count = v("visits").toIntOrNull() ?: 1
+        for (i in 0 until count) {
+            DateField("vd$i", "Visit date")
+            Field("vr$i", "Remarks of visit")
+            TextButton(onClick = {
+                val moved = (i until count - 1).flatMap { listOf("vd$it" to v("vd${it + 1}"), "vr$it" to v("vr${it + 1}")) }
+                put(*(moved + listOf("vd${count - 1}" to "", "vr${count - 1}" to "", "visits" to "${count - 1}")).toTypedArray())
+            }) { Text("Remove") }
+        }
+        OutlinedButton(onClick = { put("visits" to "${count + 1}") }) { Text("Add visit") }
         Tick("uc", "Building is under construction or works are pending")
         if (uc) { Field("pct", "Completion %"); Field("works", "Pending works") }
         Field("notes", "Other findings (optional)")
@@ -230,7 +247,7 @@ Markaz ${ph("markaz", "Markaz")}, Tehsil ${ph("tehsil", "Tehsil")}<br>District $
         OutlinedButton(onClick = { print() }, modifier = Modifier.fillMaxWidth()) { Text("Print / Save PDF") }
         TextButton(onClick = {
             AlertDialog.Builder(ctx).setMessage("Clear this report form?")
-                .setPositiveButton("OK") { _, _ -> prefs.edit().remove(key).apply(); form = defaults(); hits = emptyList() }
+                .setPositiveButton("OK") { _, _ -> prefs.edit().remove(key).apply(); form = defaults(); }
                 .setNegativeButton("Cancel", null).show()
         }) { Text("Clear form") }
     }

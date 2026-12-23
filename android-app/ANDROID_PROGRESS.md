@@ -111,3 +111,4 @@ Native: read-only ☐   writes ☐   downloads ☐   uploads ☐   tested on pho
 - 16 Dec 2026 — Inspection Allowance My Bill rebuilt to match the web; bill PDF via hidden page; Visit Planner Excel in the web layout; security migration applied.
 - 15 Dec 2026 — School General Data lists + Export Excel; Visit Planner (read-only); Inspection Allowance read-only; modules open web directly.
 - 23 Dec 2026 — Private School Reports: new web module (js/private-reg-report.js) and its native screen PrivateReportScreen.kt (same labels, checklist rules, Word .doc and popup; Print / Save PDF). Drafts are kept per device. Awaiting phone test.
+- 23 Dec 2026 — Private School Reports: jurisdiction filter with choose-or-type school name, any number of visits with remarks, building map question removed (web and native).

@@ -46,16 +46,13 @@
     $('prrRoot').innerHTML = `
     <div class="row g-2">
       ${select('prrType', 'Case type', [['new', 'New Registration'], ['renewal', 'Renewal Registration']])}
-      <div class="col-md-8"><label class="form-label" for="prrFind">Fill from Private Schools record</label>
-        <div class="input-group"><input class="form-control" id="prrFind" placeholder="Type part of the school name">
-        <button class="btn btn-outline-primary" type="button" id="prrFindBtn">Search</button></div>
-        <select class="form-select mt-1" id="prrHits" style="display:none"></select></div>
-      ${field('prrSchool', 'School name', 'text', 6)}${field('prrAddress', 'Address', 'text', 6)}
+      <div class="col-12"><b>Find the school</b> (filters the name suggestions)</div>
+      ${select('prrFD', 'Filter: District', [['', 'All']])}${select('prrFT', 'Filter: Tehsil', [['', 'All']])}${select('prrFM', 'Filter: Markaz', [['', 'All']])}
+      <div class="col-md-6"><label class="form-label" for="prrSchool">School name (choose or type)</label><input class="form-control" id="prrSchool" list="prrList" autocomplete="off"><datalist id="prrList"></datalist></div>${field('prrAddress', 'Address', 'text', 6)}
       ${field('prrRef', 'Diary / Ref No.')}${field('prrDate', 'Report date', 'date')}${field('prrOffice', 'Deputy DEO office (tehsil / district)')}
       ${field('prrMarkaz', 'Markaz')}${field('prrTehsil', 'Tehsil')}${field('prrDistrict', 'District')}
       ${field('prrName', 'Your name', 'text', 6)}${field('prrDesig', 'Designation', 'text', 6)}
-      ${field('prrV1', 'Initial safety visit', 'date')}${field('prrV2', 'Follow-up visit(s): dates, comma separated')}${field('prrV3', 'Registration / renewal visit', 'date')}
-      ${select('prrMap', 'Building map', [['same', 'Unchanged'], ['changed', 'Changed (revised map needed)']])}
+      <div class="col-12"><b>Visits</b><div id="prrVisits"></div><button type="button" class="btn btn-sm btn-outline-primary" id="prrAddVisit">Add visit</button></div>
       <div class="col-12 form-check ms-2"><input class="form-check-input" type="checkbox" id="prrUC"> <label class="form-check-label" for="prrUC">Building is under construction or works are pending</label></div>
       <div class="col-12" id="prrUCBox"><div class="row g-2">${field('prrPct', 'Completion %', 'number')}${field('prrWorks', 'Pending works', 'text', 8)}</div></div>
       <div class="col-12"><label class="form-label" for="prrNotes">Other findings (optional)</label><textarea class="form-control" id="prrNotes" rows="2"></textarea></div>
@@ -80,10 +77,14 @@
     $('prrTehsil').value = u.tehsil || '';
     $('prrDistrict').value = u.district || '';
     $('prrOffice').value = [u.tehsil, u.district].filter(Boolean).join(', ');
+    addVisit();
     restore();
+    $('prrAddVisit').onclick = () => { addVisit(); save(); };
+    $('prrSchool').addEventListener('change', fillSchool);
+    ['prrFD', 'prrFT', 'prrFM'].forEach(id => $(id).addEventListener('change', filterSchools));
+    loadSchools();
     $('prrRoot').addEventListener('input', refresh);
     $('prrRoot').addEventListener('change', refresh);
-    $('prrFindBtn').onclick = find;
     $('prrPrint').onclick = printReport;
     $('prrWord').onclick = wordReport;
     $('prrClear').onclick = () => { if (confirm('Clear this report form?')) { try { localStorage.removeItem(draftKey()); } catch (e) {} build(); } };
@@ -91,15 +92,17 @@
   }
 
   const draftKey = () => KEY + '_' + ((currentUser && currentUser.id) || '');
-  const inputs = () => [...$('prrRoot').querySelectorAll('input[id],select[id],textarea[id]')].filter(e => e.id !== 'prrHits' && e.id !== 'prrFind');
+  const inputs = () => [...$('prrRoot').querySelectorAll('input[id],select[id],textarea[id]')].filter(e => !e.id.startsWith('prrF'));
   function save() {
     const d = {};
     inputs().forEach(e => { d[e.id] = e.type === 'checkbox' ? e.checked : e.value; });
+    d.visits = visits();
     try { localStorage.setItem(draftKey(), JSON.stringify(d)); } catch (e) {}
   }
   function restore() {
     let d = null;
     try { d = JSON.parse(localStorage.getItem(draftKey())); } catch (e) {}
+    if (d && d.visits && d.visits.length) { $('prrVisits').innerHTML = ''; d.visits.forEach(x => addVisit(x.date, x.remarks)); }
     if (d) inputs().forEach(e => { if (e.id in d) { if (e.type === 'checkbox') e.checked = d[e.id]; else e.value = d[e.id]; } });
   }
 
@@ -114,22 +117,56 @@
     save();
   }
 
-  async function find() {
-    const q = val('prrFind'), hits = $('prrHits');
-    if (q.length < 2) { alert('Type at least 2 letters of the school name.'); return; }
-    const { data, error } = await _sb.from('private_schools')
-      .select('school_name, physical_address, markaz_name, tehsil, district')
-      .ilike('school_name', '%' + q.replace(/[%_]/g, '\\$&') + '%').limit(20);
-    if (error) { alert('Search failed: ' + error.message); return; }
-    hits.style.display = '';
-    hits.innerHTML = `<option value="">${data.length ? 'Choose a school' : 'No match. Type the details below.'}</option>` +
-      data.map((s, i) => `<option value="${i}">${esc(s.school_name)} (${esc(s.markaz_name)})</option>`).join('');
-    hits.onchange = () => {
-      const s = data[hits.value]; if (!s) return;
-      $('prrSchool').value = s.school_name || ''; $('prrAddress').value = s.physical_address || '';
-      $('prrMarkaz').value = s.markaz_name || ''; $('prrTehsil').value = s.tehsil || ''; $('prrDistrict').value = s.district || '';
-      refresh();
-    };
+  function addVisit(date = '', remarks = '') {
+    const row = document.createElement('div');
+    row.className = 'row g-2 mb-2 prr-visit';
+    row.innerHTML = `<div class="col-md-3"><input type="date" class="form-control" aria-label="Visit date"></div>
+      <div class="col-md-8"><input class="form-control" placeholder="Remarks of visit" aria-label="Remarks of visit"></div>
+      <div class="col-md-1"><button type="button" class="btn btn-outline-danger">Remove</button></div>`;
+    const [d, r] = row.querySelectorAll('input');
+    d.value = date; r.value = remarks;
+    row.querySelector('button').onclick = () => { row.remove(); save(); };
+    $('prrVisits').appendChild(row);
+  }
+  const visits = () => [...$('prrVisits').children].map(row => {
+    const [d, r] = row.querySelectorAll('input');
+    return { date: d.value, remarks: r.value.trim() };
+  });
+
+  // Names come from private_schools (RLS scoped). Any name not in the list can simply be typed.
+  let schools = [], shown = [];
+  async function loadSchools() {
+    schools = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await _sb.from('private_schools')
+        .select('school_name, physical_address, markaz_name, tehsil, district')
+        .order('school_name').range(from, from + 999);
+      if (error) { console.warn('School list not loaded:', error.message); break; }
+      schools.push(...data);
+      if (data.length < 1000) break;
+    }
+    const u = currentUser || {};
+    [['prrFD', 'district', u.district], ['prrFT', 'tehsil', u.tehsil], ['prrFM', 'markaz_name', u.markaz_name || u.markaz]].forEach(([id, col, mine]) => {
+      $(id).dataset.want = mine || '';
+      $(id).value = '';
+    });
+    filterSchools(true);
+  }
+  function filterSchools(first) {
+    let list = schools;
+    [['prrFD', 'district'], ['prrFT', 'tehsil'], ['prrFM', 'markaz_name']].forEach(([id, col]) => {
+      const el = $(id), opts = [...new Set(list.map(s => s[col]).filter(Boolean))].sort();
+      const want = String(first === true ? el.dataset.want : el.value).toLowerCase();
+      el.innerHTML = '<option value="">All</option>' + opts.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('');
+      el.value = opts.find(o => o.toLowerCase() === want) || '';
+      if (el.value) list = list.filter(s => s[col] === el.value);
+    });
+    shown = list;
+    $('prrList').innerHTML = list.map(s => `<option value="${esc(s.school_name)}">${esc(s.markaz_name)}</option>`).join('');
+  }
+  function fillSchool() {
+    const s = shown.find(x => x.school_name === $('prrSchool').value);
+    if (s) { $('prrAddress').value = s.physical_address || ''; save(); }
   }
 
   function reportBody() {
@@ -140,16 +177,12 @@
       const on = applies(it[1], type, cond);
       return `<tr><td>${i + 1}</td><td>${esc(it[0])}</td><td>${on ? val('prrS' + i) : 'N/A'}</td><td>${on ? esc(val('prrR' + i)) : ''}</td></tr>`;
     }).join('') + (val('prrExtra') ? `<tr><td>16</td><td>${esc(val('prrExtra'))}</td><td colspan="2">${esc(val('prrExtraR'))}</td></tr>` : '');
-    const visits = [
-      val('prrV1') && `initial safety visit on ${dmy(val('prrV1'))}`,
-      val('prrV2') && `follow-up visit(s) on ${esc(val('prrV2'))}`,
-      val('prrV3') && `${isNew ? 'registration' : 'renewal'} verification visit on ${dmy(val('prrV3'))}`
-    ].filter(Boolean).join(', ');
+    const visitText = visits().filter(v => v.date || v.remarks).map(v =>
+      `<p>The undersigned visited the school${v.date ? ' on ' + dmy(v.date) : ''}.${v.remarks ? ' Remarks: ' + esc(v.remarks) : ''}</p>`).join('');
     const building = uc
       ? `The building is under construction or has pending works${val('prrPct') ? ` (${esc(val('prrPct'))}% complete)` : ''}${val('prrWorks') ? `: ${esc(val('prrWorks'))}` : ''}.`
       : '';
-    const map = val('prrMap') === 'changed' ? 'The building map has changed and a revised map is required.' : '';
-    const findings = [visits && `The undersigned conducted the ${visits}.`, building, map, esc(val('prrNotes'))].filter(Boolean).join(' ');
+    const findings = [building, esc(val('prrNotes'))].filter(Boolean).join(' ');
     const rec = val('prrRec'), what = caseName.toLowerCase();
     const action = rec === 'yes' ? `In view of the above, the case for ${what} is recommended.`
       : rec === 'no' ? `In view of the above, the case for ${what} is not recommended.`
@@ -162,6 +195,7 @@
       <p><b>Subject: ${caseName}</b></p>
       <p>The case for ${what} of ${ph(val('prrSchool'), 'School Name')}, ${ph(val('prrAddress'), 'Address')}, is submitted herewith. The position of the attached documents is as under:</p>
       <table border="1" cellspacing="0" cellpadding="3" width="100%"><tr><th>Sr.</th><th>Document</th><th>Attached / Not Attached</th><th>Remarks</th></tr>${rows}</table>
+      ${visitText}
       ${findings ? `<p>${findings}</p>` : ''}
       <p>${action}</p>
       <p class="r" style="margin-top:60px">${ph(val('prrName'), 'Name')}<br>${ph(val('prrDesig'), 'Designation')}<br>
