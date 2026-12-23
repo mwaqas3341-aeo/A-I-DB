@@ -100,6 +100,26 @@ fun PrivateReportScreen(user: UserProfile) {
             "visit" -> "It is requested that a detailed physical inspection be carried out by the Deputy District Education Officer (Convener, Registration Committee) before a decision on the case."
             else -> "In view of the above, the case for $what is recommended."
         }
+        val safe = when (v("safe")) {
+            "yes" -> "As per the observations of the undersigned, the building is safe."
+            "no" -> "As per the observations of the undersigned, the building is not safe."
+            else -> "[building safe or not]"
+        }
+        val vent = when (v("vent")) {
+            "yes" -> "The rooms are properly ventilated."
+            "no" -> "The rooms are not properly ventilated."
+            else -> "[ventilation of rooms]"
+        }
+        val useName = when (v("use")) {
+            "Other" -> ph("useOther", "other purpose")
+            "Academy" -> "an academy"
+            else -> "a tuition centre"
+        }
+        val use = when (v("use")) {
+            "no" -> "The building is not being used for any other purpose."
+            "" -> "[use of building for other purpose]"
+            else -> "The building is also being used for $useName ${ph("when", "during / after school time")}."
+        }
         return """<!DOCTYPE html><html><head><meta charset="utf-8"><title>Private school report</title><style>
 @page{size:A4;margin:16mm}body{font:11pt 'Times New Roman',serif;color:#000}.c{text-align:center}.r{text-align:right}
 table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:2px 5px;text-align:left;font-size:10pt}tr{page-break-inside:avoid}
@@ -112,6 +132,7 @@ School Education Department, Government of Punjab</p>
 <p>The case for $what of ${ph("school", "School Name")}, ${ph("address", "Address")}, is submitted herewith. The position of the attached documents is as under:</p>
 <table border="1" cellspacing="0" cellpadding="3" width="100%"><tr><th>Sr.</th><th>Document</th><th>Attached / Not Attached</th><th>Remarks</th></tr>$rows</table>
 <p><b>Building detail:</b> ${if (v("roof") == "Other") ph("roofOther", "building details") else if (v("roof").isEmpty()) "[roof type]" else "The building roof is " + esc(v("roof")) + "."}</p>
+<p>$safe $vent $use</p>
 $visitText
 ${if (findings.isEmpty()) "" else "<p>$findings</p>"}
 <p>$action</p>
@@ -218,6 +239,14 @@ Markaz ${ph("markaz", "Markaz")}, Tehsil ${ph("tehsil", "Tehsil")}<br>District $
         Field("name", "Your name"); Field("desig", "Designation")
         Choice("roof", "Building detail (roof type)", listOf("RCC", "Slab roof", "T-Iron / Girders", "Other").map { it to it })
         if (v("roof") == "Other") Field("roofOther", "Building details (for Other)")
+        val yesNo = listOf("yes" to "Yes", "no" to "No")
+        Choice("safe", "Is the building safe (as observed by you)?", yesNo)
+        Choice("vent", "Are the rooms properly ventilated?", yesNo)
+        Choice("use", "Is the building used for any other purpose?", listOf("no" to "No", "Academy" to "Academy", "Tuition centre" to "Tuition centre", "Other" to "Other"))
+        if (v("use").isNotEmpty() && v("use") != "no") {
+            if (v("use") == "Other") Field("useOther", "Other purpose (for Other)")
+            Choice("when", "When is it used?", listOf("during school time" to "During school time", "after school time" to "After school time", "during and after school time" to "Both"))
+        }
         Text("Visit (add a follow-up only if work was recommended and needed another visit)", style = MaterialTheme.typography.titleMedium)
         val count = v("visits").toIntOrNull() ?: 1
         for (i in 0 until count) {

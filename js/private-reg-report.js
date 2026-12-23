@@ -54,6 +54,11 @@
       ${field('prrName', 'Your name', 'text', 6)}${field('prrDesig', 'Designation', 'text', 6)}
       ${select('prrRoof', 'Building detail (roof type)', [['', 'Select'], ['RCC', 'RCC'], ['Slab roof', 'Slab roof'], ['T-Iron / Girders', 'T-Iron / Girders'], ['Other', 'Other']])}
       <div class="col-md-8" id="prrRoofBox"><label class="form-label" for="prrRoofOther">Building details (for Other)</label><input class="form-control" id="prrRoofOther"></div>
+      ${select('prrSafe', 'Is the building safe (as observed by you)?', [['', 'Select'], ['yes', 'Yes'], ['no', 'No']])}
+      ${select('prrVent', 'Are the rooms properly ventilated?', [['', 'Select'], ['yes', 'Yes'], ['no', 'No']])}
+      ${select('prrUse', 'Is the building used for any other purpose?', [['', 'Select'], ['no', 'No'], ['Academy', 'Academy'], ['Tuition centre', 'Tuition centre'], ['Other', 'Other']])}
+      <div class="col-12" id="prrUseBox"><div class="row g-2"><div class="col-md-8"><label class="form-label" for="prrUseOther">Other purpose (for Other)</label><input class="form-control" id="prrUseOther"></div>
+      ${select('prrWhen', 'When is it used?', [['', 'Select'], ['during school time', 'During school time'], ['after school time', 'After school time'], ['during and after school time', 'Both']])}</div></div>
       <div class="col-12"><b>Visit</b> (add a follow-up only if work was recommended and needed another visit)<div id="prrVisits"></div><button type="button" class="btn btn-sm btn-outline-primary" id="prrAddVisit">Add follow-up visit</button></div>
       <div class="col-12 form-check ms-2"><input class="form-check-input" type="checkbox" id="prrUC"> <label class="form-check-label" for="prrUC">Building is under construction or works are pending</label></div>
       <div class="col-12" id="prrUCBox"><div class="row g-2">${field('prrPct', 'Completion %', 'number')}${field('prrWorks', 'Pending works', 'text', 8)}</div></div>
@@ -116,6 +121,9 @@
       $('prrRow' + i).style.opacity = on ? '' : '.5';
     });
     $('prrRoofBox').style.display = val('prrRoof') === 'Other' ? '' : 'none';
+    const used = !['', 'no'].includes(val('prrUse'));
+    $('prrUseBox').style.display = used ? '' : 'none';
+    $('prrUseOther').parentElement.style.display = val('prrUse') === 'Other' ? '' : 'none';
     $('prrUCBox').style.display = $('prrUC').checked ? '' : 'none';
     save();
   }
@@ -190,6 +198,13 @@
     const action = rec === 'yes' ? `In view of the above, the case for ${what} is recommended.`
       : rec === 'no' ? `In view of the above, the case for ${what} is not recommended.`
       : `It is requested that a detailed physical inspection be carried out by the Deputy District Education Officer (Convener, Registration Committee) before a decision on the case.`;
+    const safe = val('prrSafe') === 'yes' ? 'As per the observations of the undersigned, the building is safe.'
+      : val('prrSafe') === 'no' ? 'As per the observations of the undersigned, the building is not safe.' : '[building safe or not]';
+    const vent = val('prrVent') === 'yes' ? 'The rooms are properly ventilated.'
+      : val('prrVent') === 'no' ? 'The rooms are not properly ventilated.' : '[ventilation of rooms]';
+    const useName = val('prrUse') === 'Other' ? ph(val('prrUseOther'), 'other purpose') : val('prrUse') === 'Academy' ? 'an academy' : 'a tuition centre';
+    const use = val('prrUse') === 'no' ? 'The building is not being used for any other purpose.'
+      : val('prrUse') ? `The building is also being used for ${useName} ${ph(val('prrWhen'), 'during / after school time')}.` : '[use of building for other purpose]';
     return `<p class="c"><b>OFFICE OF THE ASSISTANT EDUCATION OFFICER</b><br>
       Markaz ${ph(val('prrMarkaz'), 'Markaz')}, Tehsil ${ph(val('prrTehsil'), 'Tehsil')}, District ${ph(val('prrDistrict'), 'District')}<br>
       School Education Department, Government of Punjab</p>
@@ -199,6 +214,7 @@
       <p>The case for ${what} of ${ph(val('prrSchool'), 'School Name')}, ${ph(val('prrAddress'), 'Address')}, is submitted herewith. The position of the attached documents is as under:</p>
       <table border="1" cellspacing="0" cellpadding="3" width="100%"><tr><th>Sr.</th><th>Document</th><th>Attached / Not Attached</th><th>Remarks</th></tr>${rows}</table>
       <p><b>Building detail:</b> ${val('prrRoof') === 'Other' ? ph(val('prrRoofOther'), 'building details') : ph(val('prrRoof') && 'The building roof is ' + val('prrRoof') + '.', 'roof type')}</p>
+      <p>${safe} ${vent} ${use}</p>
       ${visitText}
       ${findings ? `<p>${findings}</p>` : ''}
       <p>${action}</p>
