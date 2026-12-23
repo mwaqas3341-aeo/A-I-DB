@@ -111,6 +111,7 @@ School Education Department, Government of Punjab</p>
 <p><b>Subject: $caseName</b></p>
 <p>The case for $what of ${ph("school", "School Name")}, ${ph("address", "Address")}, is submitted herewith. The position of the attached documents is as under:</p>
 <table border="1" cellspacing="0" cellpadding="3" width="100%"><tr><th>Sr.</th><th>Document</th><th>Attached / Not Attached</th><th>Remarks</th></tr>$rows</table>
+<p><b>Building detail:</b> ${if (v("roof") == "Other") ph("roofOther", "building details") else if (v("roof").isEmpty()) "[roof type]" else "The building roof is " + esc(v("roof")) + "."}</p>
 $visitText
 ${if (findings.isEmpty()) "" else "<p>$findings</p>"}
 <p>$action</p>
@@ -215,6 +216,8 @@ Markaz ${ph("markaz", "Markaz")}, Tehsil ${ph("tehsil", "Tehsil")}<br>District $
         DateField("date", "Report date")
         Field("office", "Deputy DEO office (tehsil / district)"); Field("markaz", "Markaz"); Field("tehsil", "Tehsil"); Field("district", "District")
         Field("name", "Your name"); Field("desig", "Designation")
+        Choice("roof", "Building detail (roof type)", listOf("RCC", "Slab roof", "T-Iron / Girders", "Other").map { it to it })
+        if (v("roof") == "Other") Field("roofOther", "Building details (for Other)")
         Text("Visit (add a follow-up only if work was recommended and needed another visit)", style = MaterialTheme.typography.titleMedium)
         val count = v("visits").toIntOrNull() ?: 1
         for (i in 0 until count) {

@@ -52,6 +52,8 @@
       ${field('prrRef', 'Diary / Ref No.')}${field('prrDate', 'Report date', 'date')}${field('prrOffice', 'Deputy DEO office (tehsil / district)')}
       ${field('prrMarkaz', 'Markaz')}${field('prrTehsil', 'Tehsil')}${field('prrDistrict', 'District')}
       ${field('prrName', 'Your name', 'text', 6)}${field('prrDesig', 'Designation', 'text', 6)}
+      ${select('prrRoof', 'Building detail (roof type)', [['', 'Select'], ['RCC', 'RCC'], ['Slab roof', 'Slab roof'], ['T-Iron / Girders', 'T-Iron / Girders'], ['Other', 'Other']])}
+      <div class="col-md-8" id="prrRoofBox"><label class="form-label" for="prrRoofOther">Building details (for Other)</label><input class="form-control" id="prrRoofOther"></div>
       <div class="col-12"><b>Visit</b> (add a follow-up only if work was recommended and needed another visit)<div id="prrVisits"></div><button type="button" class="btn btn-sm btn-outline-primary" id="prrAddVisit">Add follow-up visit</button></div>
       <div class="col-12 form-check ms-2"><input class="form-check-input" type="checkbox" id="prrUC"> <label class="form-check-label" for="prrUC">Building is under construction or works are pending</label></div>
       <div class="col-12" id="prrUCBox"><div class="row g-2">${field('prrPct', 'Completion %', 'number')}${field('prrWorks', 'Pending works', 'text', 8)}</div></div>
@@ -113,6 +115,7 @@
       $('prrS' + i).disabled = $('prrR' + i).disabled = !on;
       $('prrRow' + i).style.opacity = on ? '' : '.5';
     });
+    $('prrRoofBox').style.display = val('prrRoof') === 'Other' ? '' : 'none';
     $('prrUCBox').style.display = $('prrUC').checked ? '' : 'none';
     save();
   }
@@ -195,6 +198,7 @@
       <p><b>Subject: ${caseName}</b></p>
       <p>The case for ${what} of ${ph(val('prrSchool'), 'School Name')}, ${ph(val('prrAddress'), 'Address')}, is submitted herewith. The position of the attached documents is as under:</p>
       <table border="1" cellspacing="0" cellpadding="3" width="100%"><tr><th>Sr.</th><th>Document</th><th>Attached / Not Attached</th><th>Remarks</th></tr>${rows}</table>
+      <p><b>Building detail:</b> ${val('prrRoof') === 'Other' ? ph(val('prrRoofOther'), 'building details') : ph(val('prrRoof') && 'The building roof is ' + val('prrRoof') + '.', 'roof type')}</p>
       ${visitText}
       ${findings ? `<p>${findings}</p>` : ''}
       <p>${action}</p>
