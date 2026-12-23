@@ -73,7 +73,6 @@ fun PrivateReportScreen(user: UserProfile) {
     }
     val isNew = v("type") != "renewal"
     val cond = v("cond") == "1"
-    val uc = v("uc") == "1"
     fun applies(c: Char) = c == 'B' || (c == 'N' && isNew) || (c == 'R' && !isNew) || (c == 'C' && cond)
 
     fun document(): String {
@@ -92,10 +91,10 @@ fun PrivateReportScreen(user: UserProfile) {
                 (if (v("vd$it").isEmpty()) "" else " on " + v("vd$it")) + (if (n == 0) "" else " to check the recommended work") + "." +
                 (if (v("vr$it").isEmpty()) "" else " Remarks: " + esc(v("vr$it"))) + "</p>"
         }
-        val building = if (!uc) "" else "The building is under construction or has pending works" +
-            (if (v("pct").isEmpty()) "" else " (${esc(v("pct"))}% complete)") +
-            (if (v("works").isEmpty()) "" else ": ${esc(v("works"))}") + "."
-        val findings = listOf(building, esc(v("notes"))).filter { it.isNotEmpty() }.joinToString(" ")
+        val pending = (1..4).map { v("w$it") }.filter { it.isNotEmpty() }
+        val pendingHtml = (if (pending.isEmpty()) "" else "<p><b>Pending works:</b></p><ul>" + pending.joinToString("") { "<li><b>${esc(it)}</b></li>" } + "</ul>") +
+            (if (v("pct").isEmpty()) "" else "<p>Completion of the building: ${esc(v("pct"))}%.</p>")
+        val findings = esc(v("notes"))
         val action = when (v("rec")) {
             "no" -> "In view of the above, the case for $what is not recommended."
             "visit" -> "It is requested that a detailed physical inspection be carried out by the Deputy District Education Officer (Convener, Registration Committee) before a decision on the case."
@@ -125,20 +124,25 @@ fun PrivateReportScreen(user: UserProfile) {
 @page{size:A4;margin:16mm}body{font:11pt 'Times New Roman',serif;color:#000}.c{text-align:center}.r{text-align:right}
 table{border-collapse:collapse;width:100%}th,td{border:1px solid #000;padding:2px 5px;text-align:left;font-size:10pt}tr{page-break-inside:avoid}
 </style></head><body><p class="c"><b>OFFICE OF THE ASSISTANT EDUCATION OFFICER</b><br>
-Markaz ${ph("markaz", "Markaz")}, Tehsil ${ph("tehsil", "Tehsil")}, District ${ph("district", "District")}<br>
-School Education Department, Government of Punjab</p>
+Markaz ${ph("markaz", "Markaz")}, Tehsil ${ph("tehsil", "Tehsil")}, District ${ph("district", "District")}</p>
 <p>No. ${ph("ref", "Ref No.")} &nbsp;&nbsp;&nbsp;&nbsp; Dated: ${ph("date", "Date")}</p>
 <p>To<br>The Deputy District Education Officer<br>(Convener, Registration Committee)<br>${ph("office", "Tehsil / District Office")}</p>
 <p><b>Subject: $caseName of ${ph("school", "School Name")}, ${ph("address", "Address")}</b></p>
 <p>The case for $what of ${ph("school", "School Name")}, ${ph("address", "Address")}, is submitted herewith. The position of the attached documents is as under:</p>
 <table border="1" cellspacing="0" cellpadding="3" width="100%"><tr><th>Sr.</th><th>Document</th><th>Attached / Not Attached</th><th>Remarks</th></tr>$rows</table>
-<p style="margin-top:12px"><b>Building detail:</b> ${if (v("roof") == "Other") ph("roofOther", "building details") else if (v("roof").isEmpty()) "[roof type]" else "The building roof is " + esc(v("roof")) + "."}</p>
-<p>$safe $vent $use</p>
+<p style="margin-top:12px"><b>Building detail:</b></p>
+<ul>
+<li><b>Roof type:</b> <b>${if (v("roof") == "Other") ph("roofOther", "building details") else ph("roof", "roof type")}</b></li>
+<li><b>Overall look of the building:</b> $safe</li>
+<li><b>Ventilation of rooms:</b> $vent</li>
+<li><b>Use for other purpose:</b> $use</li>
+</ul>
+$pendingHtml
 $visitText
 ${if (findings.isEmpty()) "" else "<p>$findings</p>"}
 <p>$action</p>
 <p class="r" style="margin-top:60px">${ph("name", "Name")}<br>${ph("desig", "Designation")}<br>
-Markaz ${ph("markaz", "Markaz")}, Tehsil ${ph("tehsil", "Tehsil")}<br>District ${ph("district", "District")}</p></body></html>"""
+Markaz ${ph("markaz", "Markaz")}, Tehsil ${ph("tehsil", "Tehsil")}</p></body></html>"""
     }
 
     fun download() {
@@ -259,8 +263,9 @@ Markaz ${ph("markaz", "Markaz")}, Tehsil ${ph("tehsil", "Tehsil")}<br>District $
             }) { Text("Remove") }
         }
         OutlinedButton(onClick = { put("visits" to "${count + 1}") }) { Text("Add follow-up visit") }
-        Tick("uc", "Building is under construction or works are pending")
-        if (uc) { Field("pct", "Completion %"); Field("works", "Pending works") }
+        Text("Pending works (leave empty if none)", style = MaterialTheme.typography.titleMedium)
+        for (n in 1..4) Field("w$n", "Pending work $n")
+        Field("pct", "Completion % (optional)")
         Field("notes", "Other findings (optional)")
         Tick("cond", "School is under PEEF, a trust, an organization or is a branch (item 14 applies)")
         Text("Checklist", style = MaterialTheme.typography.titleMedium)

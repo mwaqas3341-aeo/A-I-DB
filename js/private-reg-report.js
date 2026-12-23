@@ -60,8 +60,9 @@
       <div class="col-12" id="prrUseBox"><div class="row g-2"><div class="col-md-8"><label class="form-label" for="prrUseOther">Other purpose (for Other)</label><input class="form-control" id="prrUseOther"></div>
       ${select('prrWhen', 'When is it used?', [['', 'Select'], ['during school time', 'During school time'], ['after school time', 'After school time'], ['during and after school time', 'Both']])}</div></div>
       <div class="col-12"><b>Visit</b> (add a follow-up only if work was recommended and needed another visit)<div id="prrVisits"></div><button type="button" class="btn btn-sm btn-outline-primary" id="prrAddVisit">Add follow-up visit</button></div>
-      <div class="col-12 form-check ms-2"><input class="form-check-input" type="checkbox" id="prrUC"> <label class="form-check-label" for="prrUC">Building is under construction or works are pending</label></div>
-      <div class="col-12" id="prrUCBox"><div class="row g-2">${field('prrPct', 'Completion %', 'number')}${field('prrWorks', 'Pending works', 'text', 8)}</div></div>
+      <div class="col-12"><b>Pending works</b> (leave empty if none)</div>
+      ${[1, 2, 3, 4].map(n => field('prrW' + n, 'Pending work ' + n, 'text', 6)).join('')}
+      ${field('prrPct', 'Completion % (optional)', 'number')}
       <div class="col-12"><label class="form-label" for="prrNotes">Other findings (optional)</label><textarea class="form-control" id="prrNotes" rows="2"></textarea></div>
       <div class="col-12 form-check ms-2"><input class="form-check-input" type="checkbox" id="prrCond"> <label class="form-check-label" for="prrCond">School is under PEEF, a trust, an organization or is a branch (item 14 applies)</label></div>
     </div>
@@ -127,7 +128,6 @@
     const unsafe = val('prrSafe') === 'no', rec = $('prrRec');
     if (unsafe) rec.value = 'no';
     [...rec.options].forEach(o => { o.disabled = unsafe && o.value !== 'no'; });
-    $('prrUCBox').style.display = $('prrUC').checked ? '' : 'none';
     save();
   }
 
@@ -185,7 +185,7 @@
 
   function reportBody() {
     refresh();
-    const type = val('prrType'), cond = $('prrCond').checked, isNew = type === 'new', uc = $('prrUC').checked;
+    const type = val('prrType'), cond = $('prrCond').checked, isNew = type === 'new';
     const caseName = isNew ? 'New Registration' : 'Renewal Registration';
     const rows = ITEMS.map((it, i) => {
       const on = applies(it[1], type, cond);
@@ -193,10 +193,10 @@
     }).join('') + (val('prrExtra') ? `<tr><td>16</td><td>${esc(val('prrExtra'))}</td><td colspan="2">${esc(val('prrExtraR'))}</td></tr>` : '');
     const visitText = visits().filter(v => v.date || v.remarks).map((v, i) =>
       `<p>${i ? 'A follow-up visit was made to the school' : 'The undersigned visited the school'}${v.date ? ' on ' + dmy(v.date) : ''}${i ? ' to check the recommended work' : ''}.${v.remarks ? ' Remarks: ' + esc(v.remarks) : ''}</p>`).join('');
-    const building = uc
-      ? `The building is under construction or has pending works${val('prrPct') ? ` (${esc(val('prrPct'))}% complete)` : ''}${val('prrWorks') ? `: ${esc(val('prrWorks'))}` : ''}.`
-      : '';
-    const findings = [building, esc(val('prrNotes'))].filter(Boolean).join(' ');
+    const pending = [1, 2, 3, 4].map(n => val('prrW' + n)).filter(Boolean);
+    const pendingHtml = (pending.length ? `<p><b>Pending works:</b></p><ul>${pending.map(w => `<li><b>${esc(w)}</b></li>`).join('')}</ul>` : '')
+      + (val('prrPct') ? `<p>Completion of the building: ${esc(val('prrPct'))}%.</p>` : '');
+    const findings = esc(val('prrNotes'));
     const rec = val('prrRec'), what = caseName.toLowerCase();
     const action = rec === 'yes' ? `In view of the above, the case for ${what} is recommended.`
       : rec === 'no' ? `In view of the above, the case for ${what} is not recommended.`
@@ -209,20 +209,25 @@
     const use = val('prrUse') === 'no' ? 'The building is not being used for any other purpose.'
       : val('prrUse') ? `The building is also being used for ${useName} ${ph(val('prrWhen'), 'during / after school time')}.` : '[use of building for other purpose]';
     return `<p class="c"><b>OFFICE OF THE ASSISTANT EDUCATION OFFICER</b><br>
-      Markaz ${ph(val('prrMarkaz'), 'Markaz')}, Tehsil ${ph(val('prrTehsil'), 'Tehsil')}, District ${ph(val('prrDistrict'), 'District')}<br>
-      School Education Department, Government of Punjab</p>
+      Markaz ${ph(val('prrMarkaz'), 'Markaz')}, Tehsil ${ph(val('prrTehsil'), 'Tehsil')}, District ${ph(val('prrDistrict'), 'District')}</p>
       <p>No. ${ph(val('prrRef'), 'Ref No.')} &nbsp;&nbsp;&nbsp;&nbsp; Dated: ${ph(dmy(val('prrDate')), 'Date')}</p>
       <p>To<br>The Deputy District Education Officer<br>(Convener, Registration Committee)<br>${ph(val('prrOffice'), 'Tehsil / District Office')}</p>
       <p><b>Subject: ${caseName} of ${ph(val('prrSchool'), 'School Name')}, ${ph(val('prrAddress'), 'Address')}</b></p>
       <p>The case for ${what} of ${ph(val('prrSchool'), 'School Name')}, ${ph(val('prrAddress'), 'Address')}, is submitted herewith. The position of the attached documents is as under:</p>
       <table border="1" cellspacing="0" cellpadding="3" width="100%"><tr><th>Sr.</th><th>Document</th><th>Attached / Not Attached</th><th>Remarks</th></tr>${rows}</table>
-      <p style="margin-top:12px"><b>Building detail:</b> ${val('prrRoof') === 'Other' ? ph(val('prrRoofOther'), 'building details') : ph(val('prrRoof') && 'The building roof is ' + val('prrRoof') + '.', 'roof type')}</p>
-      <p>${safe} ${vent} ${use}</p>
+      <p style="margin-top:12px"><b>Building detail:</b></p>
+      <ul>
+      <li><b>Roof type:</b> <b>${val('prrRoof') === 'Other' ? ph(val('prrRoofOther'), 'building details') : ph(val('prrRoof'), 'roof type')}</b></li>
+      <li><b>Overall look of the building:</b> ${safe}</li>
+      <li><b>Ventilation of rooms:</b> ${vent}</li>
+      <li><b>Use for other purpose:</b> ${use}</li>
+      </ul>
+      ${pendingHtml}
       ${visitText}
       ${findings ? `<p>${findings}</p>` : ''}
       <p>${action}</p>
       <p class="r" style="margin-top:60px">${ph(val('prrName'), 'Name')}<br>${ph(val('prrDesig'), 'Designation')}<br>
-      Markaz ${ph(val('prrMarkaz'), 'Markaz')}, Tehsil ${ph(val('prrTehsil'), 'Tehsil')}<br>District ${ph(val('prrDistrict'), 'District')}</p>`;
+      Markaz ${ph(val('prrMarkaz'), 'Markaz')}, Tehsil ${ph(val('prrTehsil'), 'Tehsil')}</p>`;
   }
 
   const page = () => `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Private school report</title><style>
