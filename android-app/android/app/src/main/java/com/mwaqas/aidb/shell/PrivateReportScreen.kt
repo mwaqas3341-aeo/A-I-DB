@@ -86,8 +86,9 @@ fun PrivateReportScreen(user: UserProfile) {
         }.joinToString("")
         if (v("extra").isNotEmpty()) rows += "<tr><td>16</td><td>${esc(v("extra"))}</td><td colspan=\"2\">${esc(v("extraR"))}</td></tr>"
         val count = v("visits").toIntOrNull() ?: 1
-        val visitText = (0 until count).filter { v("vd$it").isNotEmpty() || v("vr$it").isNotEmpty() }.joinToString("") {
-            "<p>The undersigned visited the school" + (if (v("vd$it").isEmpty()) "" else " on " + v("vd$it")) + "." +
+        val visitText = (0 until count).filter { v("vd$it").isNotEmpty() || v("vr$it").isNotEmpty() }.withIndex().joinToString("") { (n, it) ->
+            "<p>" + (if (n == 0) "The undersigned visited the school" else "A follow-up visit was made to the school") +
+                (if (v("vd$it").isEmpty()) "" else " on " + v("vd$it")) + (if (n == 0) "" else " to check the recommended work") + "." +
                 (if (v("vr$it").isEmpty()) "" else " Remarks: " + esc(v("vr$it"))) + "</p>"
         }
         val building = if (!uc) "" else "The building is under construction or has pending works" +
@@ -214,7 +215,7 @@ Markaz ${ph("markaz", "Markaz")}, Tehsil ${ph("tehsil", "Tehsil")}<br>District $
         DateField("date", "Report date")
         Field("office", "Deputy DEO office (tehsil / district)"); Field("markaz", "Markaz"); Field("tehsil", "Tehsil"); Field("district", "District")
         Field("name", "Your name"); Field("desig", "Designation")
-        Text("Visits", style = MaterialTheme.typography.titleMedium)
+        Text("Visit (add a follow-up only if work was recommended and needed another visit)", style = MaterialTheme.typography.titleMedium)
         val count = v("visits").toIntOrNull() ?: 1
         for (i in 0 until count) {
             DateField("vd$i", "Visit date")
@@ -224,7 +225,7 @@ Markaz ${ph("markaz", "Markaz")}, Tehsil ${ph("tehsil", "Tehsil")}<br>District $
                 put(*(moved + listOf("vd${count - 1}" to "", "vr${count - 1}" to "", "visits" to "${count - 1}")).toTypedArray())
             }) { Text("Remove") }
         }
-        OutlinedButton(onClick = { put("visits" to "${count + 1}") }) { Text("Add visit") }
+        OutlinedButton(onClick = { put("visits" to "${count + 1}") }) { Text("Add follow-up visit") }
         Tick("uc", "Building is under construction or works are pending")
         if (uc) { Field("pct", "Completion %"); Field("works", "Pending works") }
         Field("notes", "Other findings (optional)")

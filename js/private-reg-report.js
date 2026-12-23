@@ -52,7 +52,7 @@
       ${field('prrRef', 'Diary / Ref No.')}${field('prrDate', 'Report date', 'date')}${field('prrOffice', 'Deputy DEO office (tehsil / district)')}
       ${field('prrMarkaz', 'Markaz')}${field('prrTehsil', 'Tehsil')}${field('prrDistrict', 'District')}
       ${field('prrName', 'Your name', 'text', 6)}${field('prrDesig', 'Designation', 'text', 6)}
-      <div class="col-12"><b>Visits</b><div id="prrVisits"></div><button type="button" class="btn btn-sm btn-outline-primary" id="prrAddVisit">Add visit</button></div>
+      <div class="col-12"><b>Visit</b> (add a follow-up only if work was recommended and needed another visit)<div id="prrVisits"></div><button type="button" class="btn btn-sm btn-outline-primary" id="prrAddVisit">Add follow-up visit</button></div>
       <div class="col-12 form-check ms-2"><input class="form-check-input" type="checkbox" id="prrUC"> <label class="form-check-label" for="prrUC">Building is under construction or works are pending</label></div>
       <div class="col-12" id="prrUCBox"><div class="row g-2">${field('prrPct', 'Completion %', 'number')}${field('prrWorks', 'Pending works', 'text', 8)}</div></div>
       <div class="col-12"><label class="form-label" for="prrNotes">Other findings (optional)</label><textarea class="form-control" id="prrNotes" rows="2"></textarea></div>
@@ -177,8 +177,8 @@
       const on = applies(it[1], type, cond);
       return `<tr><td>${i + 1}</td><td>${esc(it[0])}</td><td>${on ? val('prrS' + i) : 'N/A'}</td><td>${on ? esc(val('prrR' + i)) : ''}</td></tr>`;
     }).join('') + (val('prrExtra') ? `<tr><td>16</td><td>${esc(val('prrExtra'))}</td><td colspan="2">${esc(val('prrExtraR'))}</td></tr>` : '');
-    const visitText = visits().filter(v => v.date || v.remarks).map(v =>
-      `<p>The undersigned visited the school${v.date ? ' on ' + dmy(v.date) : ''}.${v.remarks ? ' Remarks: ' + esc(v.remarks) : ''}</p>`).join('');
+    const visitText = visits().filter(v => v.date || v.remarks).map((v, i) =>
+      `<p>${i ? 'A follow-up visit was made to the school' : 'The undersigned visited the school'}${v.date ? ' on ' + dmy(v.date) : ''}${i ? ' to check the recommended work' : ''}.${v.remarks ? ' Remarks: ' + esc(v.remarks) : ''}</p>`).join('');
     const building = uc
       ? `The building is under construction or has pending works${val('prrPct') ? ` (${esc(val('prrPct'))}% complete)` : ''}${val('prrWorks') ? `: ${esc(val('prrWorks'))}` : ''}.`
       : '';
