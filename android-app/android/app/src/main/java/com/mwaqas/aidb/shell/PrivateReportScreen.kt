@@ -108,7 +108,7 @@ Markaz ${ph("markaz", "Markaz")}, Tehsil ${ph("tehsil", "Tehsil")}, District ${p
 School Education Department, Government of Punjab</p>
 <p>No. ${ph("ref", "Ref No.")} &nbsp;&nbsp;&nbsp;&nbsp; Dated: ${ph("date", "Date")}</p>
 <p>To<br>The Deputy District Education Officer<br>(Convener, Registration Committee)<br>${ph("office", "Tehsil / District Office")}</p>
-<p><b>Subject: $caseName</b></p>
+<p><b>Subject: $caseName of ${ph("school", "School Name")}</b></p>
 <p>The case for $what of ${ph("school", "School Name")}, ${ph("address", "Address")}, is submitted herewith. The position of the attached documents is as under:</p>
 <table border="1" cellspacing="0" cellpadding="3" width="100%"><tr><th>Sr.</th><th>Document</th><th>Attached / Not Attached</th><th>Remarks</th></tr>$rows</table>
 <p><b>Building detail:</b> ${if (v("roof") == "Other") ph("roofOther", "building details") else if (v("roof").isEmpty()) "[roof type]" else "The building roof is " + esc(v("roof")) + "."}</p>
