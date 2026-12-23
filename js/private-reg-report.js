@@ -54,7 +54,7 @@
       ${field('prrName', 'Your name', 'text', 6)}${field('prrDesig', 'Designation', 'text', 6)}
       ${select('prrRoof', 'Building detail (roof type)', [['', 'Select'], ['RCC', 'RCC'], ['Slab roof', 'Slab roof'], ['T-Iron / Girders', 'T-Iron / Girders'], ['Other', 'Other']])}
       <div class="col-md-8" id="prrRoofBox"><label class="form-label" for="prrRoofOther">Building details (for Other)</label><input class="form-control" id="prrRoofOther"></div>
-      ${select('prrSafe', 'Is the building safe (as observed by you)?', [['', 'Select'], ['yes', 'Yes'], ['no', 'No']])}
+      ${select('prrSafe', 'Does the building look safe overall?', [['', 'Select'], ['yes', 'Yes'], ['no', 'No']])}
       ${select('prrVent', 'Are the rooms properly ventilated?', [['', 'Select'], ['yes', 'Yes'], ['no', 'No']])}
       ${select('prrUse', 'Is the building used for any other purpose?', [['', 'Select'], ['no', 'No'], ['Academy', 'Academy'], ['Tuition centre', 'Tuition centre'], ['Other', 'Other']])}
       <div class="col-12" id="prrUseBox"><div class="row g-2"><div class="col-md-8"><label class="form-label" for="prrUseOther">Other purpose (for Other)</label><input class="form-control" id="prrUseOther"></div>
@@ -201,8 +201,8 @@
     const action = rec === 'yes' ? `In view of the above, the case for ${what} is recommended.`
       : rec === 'no' ? `In view of the above, the case for ${what} is not recommended.`
       : `It is requested that a detailed physical inspection be carried out by the Deputy District Education Officer (Convener, Registration Committee) before a decision on the case.`;
-    const safe = val('prrSafe') === 'yes' ? 'As per the observations of the undersigned, the building is safe.'
-      : val('prrSafe') === 'no' ? 'As per the observations of the undersigned, the building is not safe.' : '[building safe or not]';
+    const safe = val('prrSafe') === 'yes' ? 'On visual observation by the undersigned, the overall condition of the building appears safe. Technical and structural safety is to be certified by the competent authority.'
+      : val('prrSafe') === 'no' ? 'On visual observation by the undersigned, the overall condition of the building does not appear safe. A technical assessment by the competent authority is required.' : '[overall look of the building]';
     const vent = val('prrVent') === 'yes' ? 'The rooms are properly ventilated.'
       : val('prrVent') === 'no' ? 'The rooms are not properly ventilated.' : '[ventilation of rooms]';
     const useName = val('prrUse') === 'Other' ? ph(val('prrUseOther'), 'other purpose') : val('prrUse') === 'Academy' ? 'an academy' : 'a tuition centre';

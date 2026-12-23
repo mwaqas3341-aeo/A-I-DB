@@ -102,9 +102,9 @@ fun PrivateReportScreen(user: UserProfile) {
             else -> "In view of the above, the case for $what is recommended."
         }
         val safe = when (v("safe")) {
-            "yes" -> "As per the observations of the undersigned, the building is safe."
-            "no" -> "As per the observations of the undersigned, the building is not safe."
-            else -> "[building safe or not]"
+            "yes" -> "On visual observation by the undersigned, the overall condition of the building appears safe. Technical and structural safety is to be certified by the competent authority."
+            "no" -> "On visual observation by the undersigned, the overall condition of the building does not appear safe. A technical assessment by the competent authority is required."
+            else -> "[overall look of the building]"
         }
         val vent = when (v("vent")) {
             "yes" -> "The rooms are properly ventilated."
@@ -241,7 +241,7 @@ Markaz ${ph("markaz", "Markaz")}, Tehsil ${ph("tehsil", "Tehsil")}<br>District $
         Choice("roof", "Building detail (roof type)", listOf("RCC", "Slab roof", "T-Iron / Girders", "Other").map { it to it })
         if (v("roof") == "Other") Field("roofOther", "Building details (for Other)")
         val yesNo = listOf("yes" to "Yes", "no" to "No")
-        Choice("safe", "Is the building safe (as observed by you)?", yesNo)
+        Choice("safe", "Does the building look safe overall?", yesNo)
         Choice("vent", "Are the rooms properly ventilated?", yesNo)
         Choice("use", "Is the building used for any other purpose?", listOf("no" to "No", "Academy" to "Academy", "Tuition centre" to "Tuition centre", "Other" to "Other"))
         if (v("use").isNotEmpty() && v("use") != "no") {
@@ -277,7 +277,7 @@ Markaz ${ph("markaz", "Markaz")}, Tehsil ${ph("tehsil", "Tehsil")}<br>District $
         }
         Field("extra", "Other office-specific document (optional)"); Field("extraR", "Status / remarks")
         Choice("rec", "Recommendation (can be edited in Word)", if (v("safe") == "no") RECS.filter { it.first == "no" } else RECS)
-        if (v("safe") == "no") Text("Locked because the building is marked not safe.", color = MaterialTheme.colorScheme.error)
+        if (v("safe") == "no") Text("Locked because the building does not look safe overall.", color = MaterialTheme.colorScheme.error)
         Button(onClick = { download() }, modifier = Modifier.fillMaxWidth()) { Text("Download report (Word)") }
         OutlinedButton(onClick = { print() }, modifier = Modifier.fillMaxWidth()) { Text("Print / Save PDF") }
         TextButton(onClick = {
