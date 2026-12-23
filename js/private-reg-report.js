@@ -201,7 +201,8 @@
     const action = rec === 'yes' ? `In view of the above, the case for ${what} is recommended.`
       : rec === 'no' ? `In view of the above, the case for ${what} is not recommended.`
       : `It is requested that a detailed physical inspection be carried out by the Deputy District Education Officer (Convener, Registration Committee) before a decision on the case.`;
-    const safe = val('prrSafe') === 'yes' ? 'On visual observation by the undersigned, the overall condition of the building appears safe. Technical and structural safety is to be certified by the competent authority.'
+    const safe = val('prrSafe') === 'yes' ? 'On visual observation by the undersigned, the overall condition of the building appears safe.' + (val('prrS8') === 'Attached' ? ' Technical and structural safety certificates issued by the concerned department / firm are attached in the file.' : ' Technical and structural safety is to be certified by the concerned department / firm.')
+     
       : val('prrSafe') === 'no' ? 'On visual observation by the undersigned, the overall condition of the building does not appear safe. A technical assessment by the competent authority is required.' : '[overall look of the building]';
     const vent = val('prrVent') === 'yes' ? 'The rooms are properly ventilated.'
       : val('prrVent') === 'no' ? 'The rooms are not properly ventilated.' : '[ventilation of rooms]';

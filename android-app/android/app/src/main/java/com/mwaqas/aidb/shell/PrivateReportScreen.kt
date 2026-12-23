@@ -101,7 +101,7 @@ fun PrivateReportScreen(user: UserProfile) {
             else -> "In view of the above, the case for $what is recommended."
         }
         val safe = when (v("safe")) {
-            "yes" -> "On visual observation by the undersigned, the overall condition of the building appears safe. Technical and structural safety is to be certified by the competent authority."
+            "yes" -> "On visual observation by the undersigned, the overall condition of the building appears safe." + (if (v("s8") == "1") " Technical and structural safety certificates issued by the concerned department / firm are attached in the file." else " Technical and structural safety is to be certified by the concerned department / firm.")
             "no" -> "On visual observation by the undersigned, the overall condition of the building does not appear safe. A technical assessment by the competent authority is required."
             else -> "[overall look of the building]"
         }
