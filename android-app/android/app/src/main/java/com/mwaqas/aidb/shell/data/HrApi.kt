@@ -554,10 +554,11 @@ object HrApi {
     /** Create a Temporary Duty (from Awaiting Posting, or from an active staff record when [awaitingId] is empty). */
     suspend fun createTemporaryDuty(
         personalNo: String, tempEmis: String, startDate: String, endDate: String, orderNumber: String, orderDate: String, awaitingId: String, token: String,
+        remarks: String = "",
     ): HrResult = gatewayRpc(
         "create_temporary_duty",
         JSONObject().put("p_personal_no", personalNo).put("p_temp_emis", tempEmis).put("p_start_date", startDate).put("p_end_date", nullable(endDate))
-            .put("p_reason", JSONObject.NULL).put("p_remarks", JSONObject.NULL).put("p_order_number", nullable(orderNumber))
+            .put("p_reason", JSONObject.NULL).put("p_remarks", nullable(remarks)).put("p_order_number", nullable(orderNumber))
             .put("p_order_date", nullable(orderDate)).put("p_awaiting_id", nullable(awaitingId)),
         token,
     )

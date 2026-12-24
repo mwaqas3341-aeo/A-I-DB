@@ -192,7 +192,7 @@
           "id": "hr.td_from_staff",
           "label": "Temporary Duty",
           "placement": "row",
-          "kind": "web",
+          "kind": "native",
           "sheets": [
             "Staff"
           ],

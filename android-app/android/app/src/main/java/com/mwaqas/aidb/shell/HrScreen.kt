@@ -502,6 +502,7 @@ private class HrController(
                     actRow = null
                     tiOpen = false
                     rcRow = null
+                    tsfRow = null
                     detail = null
                     acting = false
                     applyFilter()
@@ -687,6 +688,95 @@ private class HrController(
             confirm = HrConfirm("Confirm " + kind, "Confirm " + kind + " for " + name + "?\nRecord will be moved out of Active Staff.", "Confirm") {
                 runWrite("Action completed.", "") { HrApi.separation(pno, kind, date, notif, who, token()) }
             }
+        }
+    }
+
+    // ---- Temporary Duty from an Active Staff record (web: openTdAssignModal(row)) ----
+    var tsfRow by mutableStateOf<HrStaff?>(null)
+    var tsfQuery by mutableStateOf("")
+    var tsfHits by mutableStateOf<List<HrSchoolHit>>(emptyList())
+    var tsfSearching by mutableStateOf(false)
+    var tsfEmis by mutableStateOf("")
+    var tsfOrderNo by mutableStateOf("")
+    var tsfOrderDate by mutableStateOf("")
+    var tsfStart by mutableStateOf("")
+    var tsfEnd by mutableStateOf("")
+    var tsfRemarks by mutableStateOf("")
+    private var tsfJob: Job? = null
+
+    fun openTdFromStaff(r: HrStaff) {
+        tsfRow = r
+        tsfQuery = ""
+        tsfHits = emptyList()
+        tsfSearching = false
+        tsfEmis = ""
+        tsfOrderNo = ""
+        tsfOrderDate = ""
+        tsfStart = ""
+        tsfEnd = ""
+        tsfRemarks = ""
+    }
+
+    fun closeTdFromStaff() {
+        tsfJob?.cancel()
+        tsfRow = null
+    }
+
+    /** Typing in the school box: EMIS search starts at 7 digits, name search at 2 letters (as the web). */
+    fun onTsfQuery(q: String) {
+        tsfQuery = q
+        tsfEmis = ""
+        tsfJob?.cancel()
+        val kw = q.trim()
+        val isEmis = kw.isNotEmpty() && kw.all { it in '0'..'9' }
+        if ((isEmis && kw.length < 7) || (!isEmis && kw.length < 2)) {
+            tsfHits = emptyList()
+            tsfSearching = false
+            return
+        }
+        tsfSearching = true
+        tsfJob = scope.launch {
+            delay(300)
+            try {
+                val hits = HrApi.searchSchools(kw, token())
+                if (hits.size == 1) {
+                    pickTsfSchool(hits[0])
+                } else {
+                    tsfHits = hits
+                    tsfSearching = false
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                tsfHits = emptyList()
+                tsfSearching = false
+            }
+        }
+    }
+
+    fun pickTsfSchool(h: HrSchoolHit) {
+        tsfEmis = h.emis
+        tsfQuery = h.name + " (EMIS " + h.emis + ")"
+        tsfHits = emptyList()
+        tsfSearching = false
+    }
+
+    fun submitTdFromStaff() {
+        val r = tsfRow ?: return
+        val pno = r.f("personal_no")
+        val emis = tsfEmis
+        val start = tsfStart.trim()
+        val end = tsfEnd.trim()
+        val orderNo = tsfOrderNo.trim()
+        val orderDate = tsfOrderDate.trim()
+        val remarks = tsfRemarks.trim()
+        if (pno.isEmpty()) { toast(null, "Employee Personal No. is required."); return }
+        if (emis.isEmpty()) { toast(null, "Please select the temporary school."); return }
+        if (start.isEmpty()) { toast(null, "Start Date is required."); return }
+        if (!dateRx.matches(start) || (end.isNotEmpty() && !dateRx.matches(end)) || (orderDate.isNotEmpty() && !dateRx.matches(orderDate))) {
+            toast(null, "Dates must be written as YYYY-MM-DD."); return
+        }
+        confirm = HrConfirm("Temporary Duty", "Assign Temporary Duty for Personal No. " + pno + "?\n\nNo vacancy/transfer checks apply.", "Continue") {
+            runWrite("Temporary Duty created.") { HrApi.createTemporaryDuty(pno, emis, start, end, orderNo, orderDate, "", token(), remarks) }
         }
     }
 
@@ -1166,6 +1256,7 @@ fun HrScreen(user: UserProfile, openWeb: (String?) -> Unit) {
     if (c.actRow != null) HrActionDialog(c)
     if (c.tiOpen) HrTransferInDialog(c)
     if (c.rcRow != null) HrRenewDialog(c)
+    if (c.tsfRow != null) HrTdFromStaffDialog(c)
     val cf = c.confirm
     if (cf != null) {
         AlertDialog(
@@ -1427,6 +1518,9 @@ private fun HrDetailDialog(c: HrController, r: HrStaff, user: UserProfile, openW
                                 Spacer(Modifier.weight(1f))
                             }
                         }
+                    }
+                    if (c.sheet.key == "Staff") {
+                        Button(onClick = { c.openTdFromStaff(r) }, enabled = !c.acting, modifier = Modifier.fillMaxWidth()) { Text("🕒 Temporary Duty") }
                     }
                     if (c.sheet.key == "Staff" && user.role.trim().equals("admin", ignoreCase = true)) {
                         OutlinedButton(onClick = { c.askDeleteStaff(r) }, enabled = !c.acting, modifier = Modifier.fillMaxWidth()) { Text("🗑 Delete", color = HRED) }
@@ -1748,6 +1842,63 @@ private fun HrAssignDialog(c: HrController) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { c.closeAssign() }, modifier = Modifier.weight(1f)) { Text("Cancel") }
                     Button(onClick = { c.submitAssign() }, enabled = c.aEmis.isNotEmpty() && !c.acting, modifier = Modifier.weight(1f)) { Text("Confirm") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HrTdFromStaffDialog(c: HrController) {
+    val r = c.tsfRow ?: return
+    Dialog(onDismissRequest = { c.closeTdFromStaff() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().background(HBLUE).padding(14.dp)) {
+                    Text("Assign Temporary Duty", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(r.f("name_of_teacher").ifEmpty { r.f("personal_no") }, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                    Text(
+                        r.f("designation") + " · P.No " + r.f("personal_no") + " · Currently at EMIS " + r.f("school_emis_code").ifEmpty { "—" },
+                        fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = c.tsfQuery, onValueChange = { c.onTsfQuery(it) }, label = { Text("Temporary School (search by name or EMIS) *") },
+                        placeholder = { Text("Type school name or EMIS…") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    )
+                    if (c.tsfSearching) Text("Searching…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    for (h in c.tsfHits) {
+                        Column(Modifier.fillMaxWidth().clickable { c.pickTsfSchool(h) }.padding(vertical = 4.dp)) {
+                            Text(h.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            Text("EMIS " + h.emis + " | " + h.tehsil + ", " + h.district, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                    if (c.tsfEmis.isNotEmpty()) Text("✓ Selected EMIS " + c.tsfEmis, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = HGREEN)
+                    OutlinedTextField(
+                        value = c.tsfOrderNo, onValueChange = { c.tsfOrderNo = it }, label = { Text("Order Number (optional)") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = c.tsfOrderDate, onValueChange = { c.tsfOrderDate = it }, label = { Text("Order Date (optional) (YYYY-MM-DD)") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = c.tsfStart, onValueChange = { c.tsfStart = it }, label = { Text("Start Date * (YYYY-MM-DD)") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = c.tsfEnd, onValueChange = { c.tsfEnd = it }, label = { Text("End Date (optional) (YYYY-MM-DD)") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = c.tsfRemarks, onValueChange = { c.tsfRemarks = it }, label = { Text("Remarks (optional)") },
+                        modifier = Modifier.fillMaxWidth().height(110.dp),
+                    )
+                }
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { c.closeTdFromStaff() }, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                    Button(onClick = { c.submitTdFromStaff() }, enabled = !c.acting, modifier = Modifier.weight(1f)) { Text("Assign Temporary Duty") }
                 }
             }
         }
