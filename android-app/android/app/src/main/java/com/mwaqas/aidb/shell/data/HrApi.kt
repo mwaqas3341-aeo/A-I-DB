@@ -729,6 +729,183 @@ object HrApi {
         return gatewayRpc("staff_transfer_in_privileged", payload, token)
     }
 
+    // ---- Delete, Renew Contract, Revert / Undo (web: deleteStaffRow, renewStaffContract, revertToActiveStaff) ----
+
+    private suspend fun gatewayDelete(table: String, idColumn: String, idValue: String, token: String): String? {
+        val body = JSONObject().put("table", table).put("operation", "delete").put("id_column", idColumn).put("id_value", idValue)
+        val r = AuthApi.postFunction("hr-gateway", body.toString(), token)
+        return if (r.code in 200..299) null else errorOf(r.body, "Gateway error (" + r.code + ")")
+    }
+
+    private suspend fun eventById(id: String, token: String): JSONObject? {
+        val a = gatewaySelect("staff_events", "*", JSONObject().put("id", id), null, token)
+        return if (a.length() > 0) a.getJSONObject(0) else null
+    }
+
+    /** The web's _checkRevertWindow: an Admin can revert any time, everyone else only within 24 hours. Null means allowed. */
+    fun revertWindowError(isAdmin: Boolean, actionTimestamp: String): String? {
+        if (isAdmin) return null
+        val t = HrSheets.jsTime(actionTimestamp)
+        val hours = if (t == 0L) Double.POSITIVE_INFINITY else (System.currentTimeMillis() - t) / 3600000.0
+        if (hours > 24) {
+            return "This action can no longer be reverted — it was made more than 24 hours ago. Please contact an admin, who can revert it at any time."
+        }
+        return null
+    }
+
+    /** Admin only on the web: archives the record (status deleted) and logs a delete event. */
+    suspend fun deleteStaff(pno: String, userName: String, token: String): HrResult {
+        val s = staffOne(pno, "name_of_teacher", token)
+        val r = privilegedUpdate(pno, JSONObject().put("status", "deleted").put("changes_made_by", userName).put("changes_made_at", nowIso()), token)
+        if (!r.ok) return r
+        try {
+            gatewayInsert(
+                "staff_events",
+                JSONObject().put("personal_no", pno).put("employee_name", s?.text("name_of_teacher") ?: "").put("event_type", "delete")
+                    .put("details", JSONObject().put("reason", "")).put("created_by", userName),
+                token,
+            )
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        }
+        return HrResult(true, "Record archived successfully.")
+    }
+
+    /** Contract Ended -> Active again at the chosen school, with the renewal order number and the new end date (typed YYYY-MM-DD). */
+    suspend fun renewContract(pno: String, targetEmis: String, orderNumber: String, newEndDate: String, userName: String, token: String): HrResult {
+        if (pno.isEmpty()) return HrResult(false, "Missing employee personal number.")
+        if (targetEmis.isEmpty()) return HrResult(false, "Target school EMIS is required.")
+        if (orderNumber.isEmpty()) return HrResult(false, "Contract Renewal Order Number is required.")
+        if (newEndDate.isEmpty()) return HrResult(false, "New Contract End Date is required.")
+        val s = staffOne(pno, "name_of_teacher, status", token) ?: return HrResult(false, "No staff record found for personal number \"" + pno + "\".")
+        if (s.text("status") != "contract_ended") return HrResult(false, "This employee is not in Contract Ended status (status: " + s.text("status") + ").")
+        val school = schoolByEmis(targetEmis, token) ?: return HrResult(false, "School with EMIS \"" + targetEmis + "\" was not found.")
+        val endDate = fromDateInput(newEndDate)
+        val updates = JSONObject()
+            .put("status", "active").put("school_emis_code", targetEmis).put("school_name", school.schoolName).put("district", school.district)
+            .put("wing", school.wing).put("tehsil", school.tehsil).put("markaz_name", school.markaz)
+            .put("contract_end_date", endDate).put("contract_renewal_order_no", orderNumber)
+            .put("contract_end_order_no", JSONObject.NULL).put("contract_end_remarks", JSONObject.NULL)
+            .put("changes_made_by", userName).put("changes_made_at", nowIso())
+        val r = privilegedUpdate(pno, updates, token)
+        if (!r.ok) return r
+        try {
+            gatewayInsert(
+                "staff_events",
+                JSONObject().put("personal_no", pno).put("employee_name", s.text("name_of_teacher")).put("event_type", "contract_renewed")
+                    .put("notification_no", orderNumber).put("effective_date", endDate)
+                    .put("details", JSONObject().put("renewed_to_emis", targetEmis).put("renewed_to_school", school.schoolName))
+                    .put("created_by", userName),
+                token,
+            )
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        }
+        return HrResult(true, "Contract renewed. Employee moved back to Active Staff.")
+    }
+
+    /** Retirement / Resignation / Deceased / Termination / Deleted Archive -> back to Active Staff. */
+    suspend fun revertToActive(pno: String, isAdmin: Boolean, userName: String, token: String): HrResult {
+        val s = staffOne(pno, "name_of_teacher, status, changes_made_at", token) ?: return HrResult(false, "No staff record found for personal number \"" + pno + "\".")
+        val win = revertWindowError(isAdmin, s.text("changes_made_at"))
+        if (win != null) return HrResult(false, win)
+        val r = privilegedUpdate(pno, JSONObject().put("status", "active").put("changes_made_by", userName).put("changes_made_at", nowIso()), token)
+        if (!r.ok) return r
+        try {
+            gatewayInsert(
+                "staff_events",
+                JSONObject().put("personal_no", pno).put("employee_name", s.text("name_of_teacher")).put("event_type", "revert")
+                    .put("details", JSONObject().put("reverted_from_status", s.text("status"))).put("created_by", userName),
+                token,
+            )
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        }
+        return HrResult(true, "Reverted to active successfully.")
+    }
+
+    /** Undo a Promotion: put the old designation and BPS back and remove the promotion event. */
+    suspend fun revertPromotion(eventId: String, pno: String, isAdmin: Boolean, userName: String, token: String): HrResult {
+        if (eventId.isEmpty()) return HrResult(false, "Could not identify which promotion to undo (missing event id).")
+        val ev = eventById(eventId, token) ?: return HrResult(false, "That promotion record could not be found — it may have already been reverted.")
+        val win = revertWindowError(isAdmin, ev.text("created_at"))
+        if (win != null) return HrResult(false, win)
+        val d = ev.optJSONObject("details") ?: JSONObject()
+        val r = privilegedUpdate(
+            pno,
+            JSONObject().put("designation", d.text("old_designation")).put("bps", d.text("old_bps")).put("changes_made_by", userName).put("changes_made_at", nowIso()),
+            token,
+        )
+        if (!r.ok) return r
+        gatewayDelete("staff_events", "id", eventId, token)
+        try {
+            gatewayInsert(
+                "staff_events",
+                JSONObject().put("personal_no", pno).put("employee_name", ev.text("employee_name")).put("event_type", "revert")
+                    .put("details", JSONObject().put("reverted_event_type", "promotion").put("restored_designation", d.text("old_designation")).put("restored_bps", d.text("old_bps")))
+                    .put("created_by", userName),
+                token,
+            )
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        }
+        return HrResult(true, "Promotion undone successfully.")
+    }
+
+    /** Undo a Transfer or a Mutual Transfer: send the employee (and the swap partner) back to the recorded original school(s). */
+    suspend fun revertTransfer(eventId: String, pno: String, isAdmin: Boolean, userName: String, token: String): HrResult {
+        if (eventId.isEmpty()) return HrResult(false, "Could not identify which transfer to undo (missing event id).")
+        val ev = eventById(eventId, token) ?: return HrResult(false, "That transfer record could not be found — it may have already been reverted.")
+        val win = revertWindowError(isAdmin, ev.text("created_at"))
+        if (win != null) return HrResult(false, win)
+        val d = ev.optJSONObject("details") ?: JSONObject()
+        val fromEmis = d.text("from_emis")
+        if (fromEmis.isEmpty()) return HrResult(false, "This transfer has no recorded original school to revert to.")
+        val fromSchool = schoolByEmis(fromEmis, token)
+            ?: return HrResult(false, "The original school (EMIS " + fromEmis + ") could not be found — it may have been removed from the schools list.")
+        val eventType = ev.text("event_type")
+        fun placeUpdate(emis: String, p: HrPlaceName) = JSONObject()
+            .put("school_emis_code", emis).put("school_name", p.schoolName).put("markaz_name", p.markaz)
+            .put("tehsil", p.tehsil).put("district", p.district).put("wing", p.wing)
+            .put("changes_made_by", userName).put("changes_made_at", nowIso())
+        if (eventType == "mutual_transfer") {
+            val partnerPno = d.text("swapped_with_personal_no")
+            if (partnerPno.isEmpty()) return HrResult(false, "This mutual transfer has no recorded swap partner to revert.")
+            val toEmis = d.text("to_emis")
+            val toSchool = schoolByEmis(toEmis, token)
+                ?: return HrResult(false, "The swap partner's original school (EMIS " + toEmis + ") could not be found.")
+            val (_, mtErr) = gatewayRpcRaw(
+                "staff_mutual_transfer_privileged",
+                JSONObject().put("p_personal_no_a", pno).put("p_personal_no_b", partnerPno)
+                    .put("p_updates_a", sanitized(placeUpdate(fromEmis, fromSchool))).put("p_updates_b", sanitized(placeUpdate(toEmis, toSchool))),
+                token,
+            )
+            if (mtErr != null) return HrResult(false, "Could not undo mutual transfer: " + mtErr)
+            // The partner's matching event goes too, so their side disappears from Transfer History as well.
+            val partnerEvents = gatewaySelect("staff_events", "*", JSONObject().put("personal_no", partnerPno).put("event_type", "mutual_transfer"), null, token)
+            for (i in 0 until partnerEvents.length()) {
+                val pe = partnerEvents.getJSONObject(i)
+                val pd = pe.optJSONObject("details")
+                if (pd != null && pd.text("swapped_with_personal_no") == pno) gatewayDelete("staff_events", "id", pe.text("id"), token)
+            }
+        } else {
+            val r = privilegedUpdate(pno, placeUpdate(fromEmis, fromSchool), token)
+            if (!r.ok) return r
+        }
+        gatewayDelete("staff_events", "id", eventId, token)
+        try {
+            gatewayInsert(
+                "staff_events",
+                JSONObject().put("personal_no", pno).put("employee_name", ev.text("employee_name")).put("event_type", "revert")
+                    .put("details", JSONObject().put("reverted_event_type", eventType).put("restored_to_emis", fromEmis)).put("created_by", userName),
+                token,
+            )
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        }
+        return HrResult(true, "Transfer undone successfully.")
+    }
+
     /** Retirement, Resignation, Termination or Death: moves the record out of Active Staff (web: executeStaffAction). */
     suspend fun separation(pno: String, actionType: String, effectiveDate: String, notificationNo: String, userName: String, token: String): HrResult {
         val newStatus = when (actionType) {

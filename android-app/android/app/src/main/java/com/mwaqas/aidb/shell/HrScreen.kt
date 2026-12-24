@@ -501,6 +501,7 @@ private class HrController(
                     tableDetail = null
                     actRow = null
                     tiOpen = false
+                    rcRow = null
                     detail = null
                     acting = false
                     applyFilter()
@@ -686,6 +687,152 @@ private class HrController(
             confirm = HrConfirm("Confirm " + kind, "Confirm " + kind + " for " + name + "?\nRecord will be moved out of Active Staff.", "Confirm") {
                 runWrite("Action completed.", "") { HrApi.separation(pno, kind, date, notif, who, token()) }
             }
+        }
+    }
+
+    // ---- Delete, Revert / Undo, Renew Contract (web: confirmDeleteHrRow, revertHrRow, openRenewContractModal) ----
+    private fun isAdminUser(): Boolean = user.role.trim().equals("admin", ignoreCase = true)
+
+    fun askDeleteStaff(r: HrStaff) {
+        val pno = r.f("personal_no")
+        val who = user.name
+        confirm = HrConfirm(
+            "Delete",
+            "Delete " + r.f("name_of_teacher").ifEmpty { "this record" } + "?\nWill be archived in Deleted_Archive.",
+            "Delete",
+        ) {
+            runWrite("Archived.", "") { HrApi.deleteStaff(pno, who, token()) }
+        }
+    }
+
+    /** Retirement / Resignation / Deceased / Termination / Deleted Archive: back to Active Staff. */
+    fun askRevertStaff(r: HrStaff) {
+        val pno = r.f("personal_no")
+        val who = user.name
+        val admin = isAdminUser()
+        val name = r.f("name_of_teacher").ifEmpty { pno.ifEmpty { "this record" } }
+        confirm = HrConfirm(
+            "Revert",
+            "Revert \"" + name + "\" back to Active Staff?\nRemoves record from " + sheet.key + ".",
+            "Revert",
+        ) {
+            runWrite("Reverted.", "") { HrApi.revertToActive(pno, admin, who, token()) }
+        }
+    }
+
+    /** Transfer History / Promotions History rows: undo the transfer or the promotion. */
+    fun askRevertEvent(r: Map<String, String>) {
+        val key = sheet.key
+        val id = r["_row"] ?: return
+        val pno = (r["PERSONAL NO."] ?: "").ifEmpty { r["Employee Personal No"] ?: "" }
+        val name = (r["Employee Name"] ?: "").ifEmpty { pno.ifEmpty { "this record" } }
+        val who = user.name
+        val admin = isAdminUser()
+        val isTransfer = key == "Transfer_History"
+        val text = if (isTransfer) {
+            "Undo transfer for \"" + name + "\"?\nThis will revert their school assignment back to:\nFrom EMIS: " + (r["From EMIS"] ?: "").ifEmpty { "?" } +
+                " (" + (r["From Markaz"] ?: "").ifEmpty { "?" } + ")"
+        } else {
+            "Undo promotion for \"" + name + "\"?\nThis will overwrite their current Active Staff record with the pre-promotion snapshot."
+        }
+        confirm = HrConfirm(if (isTransfer) "Undo Transfer" else "Undo Promotion", text, "Undo") {
+            runWrite("Reverted.", "") {
+                if (isTransfer) HrApi.revertTransfer(id, pno, admin, who, token()) else HrApi.revertPromotion(id, pno, admin, who, token())
+            }
+        }
+    }
+
+    var rcRow by mutableStateOf<HrStaff?>(null)
+    var rcReassign by mutableStateOf(false)
+    var rcQuery by mutableStateOf("")
+    var rcHits by mutableStateOf<List<HrSchoolHit>>(emptyList())
+    var rcSearching by mutableStateOf(false)
+    var rcEmis by mutableStateOf("")
+    var rcOrder by mutableStateOf("")
+    var rcDate by mutableStateOf("")
+    private var rcJob: Job? = null
+
+    fun openRenew(r: HrStaff) {
+        rcRow = r
+        rcQuery = ""
+        rcHits = emptyList()
+        rcSearching = false
+        rcEmis = ""
+        rcOrder = ""
+        rcDate = ""
+        // No original school on record: the school must be chosen by hand.
+        rcReassign = r.f("school_emis_code").isEmpty()
+    }
+
+    fun closeRenew() {
+        rcJob?.cancel()
+        rcRow = null
+    }
+
+    fun toggleRcReassign() {
+        rcJob?.cancel()
+        rcReassign = !rcReassign
+        rcQuery = ""
+        rcHits = emptyList()
+        rcSearching = false
+        rcEmis = ""
+    }
+
+    /** Typing in the school box: EMIS search starts at 7 digits, name search at 2 letters (as the web). */
+    fun onRcQuery(q: String) {
+        rcQuery = q
+        rcEmis = ""
+        rcJob?.cancel()
+        val kw = q.trim()
+        val isEmis = kw.isNotEmpty() && kw.all { it in '0'..'9' }
+        if ((isEmis && kw.length < 7) || (!isEmis && kw.length < 2)) {
+            rcHits = emptyList()
+            rcSearching = false
+            return
+        }
+        rcSearching = true
+        rcJob = scope.launch {
+            delay(300)
+            try {
+                val hits = HrApi.searchSchools(kw, token())
+                if (hits.size == 1) {
+                    pickRcSchool(hits[0])
+                } else {
+                    rcHits = hits
+                    rcSearching = false
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                rcHits = emptyList()
+                rcSearching = false
+            }
+        }
+    }
+
+    fun pickRcSchool(h: HrSchoolHit) {
+        rcEmis = h.emis
+        rcQuery = h.name + " (EMIS " + h.emis + ")"
+        rcHits = emptyList()
+        rcSearching = false
+    }
+
+    fun submitRenew() {
+        val r = rcRow ?: return
+        val emis = if (rcReassign) rcEmis else r.f("school_emis_code")
+        val order = rcOrder.trim()
+        val date = rcDate.trim()
+        if (emis.isEmpty()) { toast(null, "Select a school to renew at."); return }
+        if (order.isEmpty()) { toast(null, "Renewal Order Number is required."); return }
+        if (date.isEmpty()) { toast(null, "New Contract End Date is required."); return }
+        if (!dateRx.matches(date)) { toast(null, "New Contract End Date must be written as YYYY-MM-DD."); return }
+        val pno = r.f("personal_no")
+        val who = user.name
+        confirm = HrConfirm(
+            "Renew Contract",
+            "Renew contract for " + r.f("name_of_teacher") + " and reactivate at the selected school?",
+            "Renew",
+        ) {
+            runWrite("Contract renewed.", "") { HrApi.renewContract(pno, emis, order, date, who, token()) }
         }
     }
 
@@ -1018,6 +1165,7 @@ fun HrScreen(user: UserProfile, openWeb: (String?) -> Unit) {
     if (c.assignRow != null) HrAssignDialog(c)
     if (c.actRow != null) HrActionDialog(c)
     if (c.tiOpen) HrTransferInDialog(c)
+    if (c.rcRow != null) HrRenewDialog(c)
     val cf = c.confirm
     if (cf != null) {
         AlertDialog(
@@ -1280,6 +1428,15 @@ private fun HrDetailDialog(c: HrController, r: HrStaff, user: UserProfile, openW
                             }
                         }
                     }
+                    if (c.sheet.key == "Staff" && user.role.trim().equals("admin", ignoreCase = true)) {
+                        OutlinedButton(onClick = { c.askDeleteStaff(r) }, enabled = !c.acting, modifier = Modifier.fillMaxWidth()) { Text("🗑 Delete", color = HRED) }
+                    }
+                    if (c.sheet.key == "ContractEnded") {
+                        Button(onClick = { c.openRenew(r) }, enabled = !c.acting, modifier = Modifier.fillMaxWidth()) { Text("🔄 Renew Contract") }
+                    }
+                    if (c.sheet.key in HR_REVERT_STAFF_SHEETS) {
+                        Button(onClick = { c.askRevertStaff(r) }, enabled = !c.acting, modifier = Modifier.fillMaxWidth()) { Text("↩ Revert to Active Staff") }
+                    }
                     ManifestActionButtons("hr", "row", c.sheet.key, r.v, user, openWeb) { msg -> c.afterManifestWrite(msg) }
                     OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close") }
                 }
@@ -1517,6 +1674,11 @@ private fun HrTableDetailDialog(c: HrController, headers: List<String>, r: Map<S
                     if (key == "AwaitingPosting_History" && r["_canRevert"] == "1") {
                         Button(onClick = { c.askRevertAwaiting(r) }, enabled = !c.acting, modifier = Modifier.fillMaxWidth()) { Text("Revert to Awaiting Posting") }
                     }
+                    if ((key == "Transfer_History" || key == "Promotions_History") && (r["_row"] ?: "").isNotEmpty()) {
+                        Button(onClick = { c.askRevertEvent(r) }, enabled = !c.acting, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (key == "Transfer_History") "↩ Undo Transfer" else "↩ Undo Promotion")
+                        }
+                    }
                     ManifestActionButtons("hr", "row", c.sheet.key, r, user, openWeb) { msg -> c.afterManifestWrite(msg) }
                     OutlinedButton(onClick = onClose, modifier = Modifier.fillMaxWidth()) { Text("Close") }
                 }
@@ -1586,6 +1748,66 @@ private fun HrAssignDialog(c: HrController) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { c.closeAssign() }, modifier = Modifier.weight(1f)) { Text("Cancel") }
                     Button(onClick = { c.submitAssign() }, enabled = c.aEmis.isNotEmpty() && !c.acting, modifier = Modifier.weight(1f)) { Text("Confirm") }
+                }
+            }
+        }
+    }
+}
+
+private val HR_REVERT_STAFF_SHEETS = setOf("Retirement", "Resignation", "Deceased", "Termination", "Deleted_Archive")
+
+@Composable
+private fun HrRenewDialog(c: HrController) {
+    val r = c.rcRow ?: return
+    val emisReady = if (c.rcReassign) c.rcEmis.isNotEmpty() else r.f("school_emis_code").isNotEmpty()
+    Dialog(onDismissRequest = { c.closeRenew() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().background(HBLUE).padding(14.dp)) {
+                    Text("🔄 Renew Contract", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    HPanel {
+                        Text("Staff", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text("Name: " + r.f("name_of_teacher") + " | P.No: " + r.f("personal_no"), fontSize = 13.sp)
+                        Text("Designation: " + r.f("designation") + " | BPS: " + r.f("bps"), fontSize = 13.sp)
+                        Text("Contract Ended: " + r.f("contract_end_date").ifEmpty { "—" }, fontSize = 13.sp)
+                    }
+                    if (!c.rcReassign) {
+                        HPanel {
+                            Text("Posting on Renewal", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text("🏫 Restoring to original school: " + r.f("school_name").ifEmpty { "—" } + " (EMIS " + r.f("school_emis_code").ifEmpty { "—" } + ")", fontSize = 13.sp)
+                        }
+                        OutlinedButton(onClick = { c.toggleRcReassign() }) { Text("Reassign to a different school instead", fontSize = 12.sp) }
+                    } else {
+                        OutlinedTextField(
+                            value = c.rcQuery, onValueChange = { c.onRcQuery(it) }, label = { Text("New School (search by name or EMIS) *") },
+                            placeholder = { Text("Type school name or EMIS…") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
+                        )
+                        if (c.rcSearching) Text("Searching…", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        for (h in c.rcHits) {
+                            Column(Modifier.fillMaxWidth().clickable { c.pickRcSchool(h) }.padding(vertical = 4.dp)) {
+                                Text(h.name, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                Text("EMIS " + h.emis + " | " + h.tehsil + ", " + h.district, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                        if (c.rcEmis.isNotEmpty()) Text("✓ Selected EMIS " + c.rcEmis, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = HGREEN)
+                        if (r.f("school_emis_code").isNotEmpty()) {
+                            OutlinedButton(onClick = { c.toggleRcReassign() }) { Text("Cancel — restore to original school instead", fontSize = 12.sp) }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = c.rcOrder, onValueChange = { c.rcOrder = it }, label = { Text("Contract Renewal Order Number *") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = c.rcDate, onValueChange = { c.rcDate = it }, label = { Text("New Contract End Date * (YYYY-MM-DD)") },
+                        singleLine = true, modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { c.closeRenew() }, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                    Button(onClick = { c.submitRenew() }, enabled = !c.acting && emisReady, modifier = Modifier.weight(1f)) { Text("Confirm Renewal") }
                 }
             }
         }

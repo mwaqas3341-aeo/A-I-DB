@@ -202,7 +202,7 @@
           "id": "hr.renew_contract",
           "label": "Renew Contract",
           "placement": "row",
-          "kind": "web",
+          "kind": "native",
           "sheets": [
             "ContractEnded"
           ],
@@ -212,7 +212,7 @@
           "id": "hr.delete_row",
           "label": "Delete",
           "placement": "row",
-          "kind": "web",
+          "kind": "native",
           "sheets": [
             "Staff",
             "Retirement",
@@ -228,7 +228,7 @@
           "id": "hr.undo_revert",
           "label": "Undo / Revert",
           "placement": "row",
-          "kind": "web",
+          "kind": "native",
           "sheets": [
             "Transfer_History",
             "Promotions_History",
