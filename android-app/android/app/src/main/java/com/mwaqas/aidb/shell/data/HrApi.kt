@@ -28,7 +28,7 @@ class HrPlaceName(val schoolName: String, val district: String, val wing: String
 class HrSchoolHit(val emis: String, val name: String, val tehsil: String, val district: String)
 
 /** One sanctioned seat offered by "Adjusted Against" in the staff form (web: getSeatsForPosting). */
-class HrSeat(val id: String, val label: String, val vacant: Int, val sanctioned: Int, val filled: Int)
+class HrFormSeat(val id: String, val label: String, val vacant: Int, val sanctioned: Int, val filled: Int)
 
 class SneFilters(val district: String, val wing: String, val tehsil: String, val markaz: String, val emis: String)
 class SneData(val teaching: SneCategory, val nonTeaching: SneCategory)
@@ -757,10 +757,10 @@ object HrApi {
     }
 
     /** The sanctioned seats of a school for one designation group, with their counts (web: getSeatsForPosting). */
-    suspend fun seatsForPosting(emis: String, group: String, token: String): List<HrSeat> {
+    suspend fun seatsForPosting(emis: String, group: String, token: String): List<HrFormSeat> {
         val (data, err) = gatewayRpcRaw("seats_for_posting", JSONObject().put("p_emis", emis).put("p_designation_group", group), token)
         if (err != null) throw Exception(err)
-        val out = ArrayList<HrSeat>()
+        val out = ArrayList<HrFormSeat>()
         if (data is JSONArray) {
             for (i in 0 until data.length()) {
                 val o = data.getJSONObject(i)
@@ -771,7 +771,7 @@ object HrApi {
                     (if (o.optBoolean("is_head_post", false)) " (Head)" else "") +
                     " — Sanctioned: " + sanctioned + ", Filled: " + filled + ", Vacant: " + vacant
                 if (vacant <= 0) label += "  ⚠ FULL"
-                out.add(HrSeat(o.text("id"), label, vacant, sanctioned, filled))
+                out.add(HrFormSeat(o.text("id"), label, vacant, sanctioned, filled))
             }
         }
         return out

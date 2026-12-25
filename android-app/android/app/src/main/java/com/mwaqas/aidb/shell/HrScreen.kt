@@ -61,7 +61,7 @@ import com.mwaqas.aidb.shell.data.HrSheet
 import com.mwaqas.aidb.shell.data.HrPlaceName
 import com.mwaqas.aidb.shell.data.HrResult
 import com.mwaqas.aidb.shell.data.HrSchoolHit
-import com.mwaqas.aidb.shell.data.HrSeat
+import com.mwaqas.aidb.shell.data.HrFormSeat
 import com.mwaqas.aidb.shell.data.HrStaff
 import com.mwaqas.aidb.shell.data.HrTableData
 import com.mwaqas.aidb.shell.data.PlainXlsx
@@ -701,7 +701,7 @@ private class HrController(
     val sfErr = mutableStateMapOf<String, String>()
     var sfCategory by mutableStateOf("")
     var sfDesignations by mutableStateOf<List<String>>(emptyList())
-    var sfSeats by mutableStateOf<List<HrSeat>>(emptyList())
+    var sfSeats by mutableStateOf<List<HrFormSeat>>(emptyList())
     var sfSeatsMsg by mutableStateOf("Select a school and Designation Group first…")
     var sfEmisInfo by mutableStateOf("")
     var sfPnoInfo by mutableStateOf("")
