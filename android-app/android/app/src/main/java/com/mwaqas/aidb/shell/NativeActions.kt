@@ -17,6 +17,7 @@ object NativeActions {
         "hr.renew_contract",
         "hr.td_from_staff",
         "hr.awaiting_excel_print",
+        "hr.import_template",
         "hr.add_staff",
         "hr.edit_record",
         "hr.promotion",

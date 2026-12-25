@@ -90,6 +90,7 @@ Native: read-only ☐   writes ☐   downloads ☐   uploads ☐   tested on pho
 ```
 
 ## 6. Change log (newest first)
+- 25 Dec 2026 — Import Staff, part 1: native **Download Excel Template** (admin; same headers, sheet and file name as the web). Upload, column mapping, review and confirm are still web-only. Build and phone test pending.
 - 25 Dec 2026 — Awaiting Posting **Excel** and **Print** native (same file name and columns as the web). Manifest `hr.awaiting_excel_print` native. Build and phone test pending.
 - 24 Dec 2026 — **Add New Staff and Edit Record** native (one full form like the web: school/EMIS lookup, personal, posting incl. Staff Category, Designation, Designation Group and Adjusted Against seat with the full-seat warning, employment incl. regularization / contract with auto Expected End Date, qualification and contact; live duplicate checks for Personal No., CNIC and IBAN; same validation messages; AEO designation needs no EMIS and the area is typed by hand; saves through the same add/update path as the web and logs the create/update event). Manifest `hr.add_staff`, `hr.edit_record` native. Dates are typed as YYYY-MM-DD.
 - 24 Dec 2026 — **Temporary Duty from an Active Staff record** native (school search by name / 7+ digit EMIS, optional order number and date, start date required, optional end date and remarks; same `create_temporary_duty` function and confirmation as the web). Manifest `hr.td_from_staff` native.

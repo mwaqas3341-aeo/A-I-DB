@@ -1757,6 +1757,10 @@ private fun HrBody(c: HrController, user: UserProfile, openWeb: (String?) -> Uni
             }
         }
 
+        if (isStaff && user.role.trim().equals("admin", ignoreCase = true)) {
+            item { ImportTemplateButton() }
+        }
+
         if (sh.key == "AwaitingPosting") {
             item { ApExportButtons(c.tableRows) }
         }

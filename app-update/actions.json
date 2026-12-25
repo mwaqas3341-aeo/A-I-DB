@@ -242,6 +242,19 @@
           "webHandler": "revertHrRow"
         },
         {
+          "id": "hr.import_template",
+          "label": "Download Excel Template",
+          "placement": "toolbar",
+          "kind": "native",
+          "sheets": [
+            "Staff"
+          ],
+          "roles": [
+            "admin"
+          ],
+          "webHandler": "downloadHrImportTemplate"
+        },
+        {
           "id": "hr.import_staff",
           "label": "Import Staff (Excel)",
           "placement": "toolbar",
