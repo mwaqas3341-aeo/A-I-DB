@@ -364,13 +364,6 @@
           "label": "AEO Bills & Performance",
           "placement": "toolbar",
           "kind": "native"
-        },
-        {
-          "id": "inspection.upload_certificate",
-          "label": "Upload Certificate",
-          "placement": "toolbar",
-          "kind": "web",
-          "note": "cert-upload.js"
         }
       ]
     },

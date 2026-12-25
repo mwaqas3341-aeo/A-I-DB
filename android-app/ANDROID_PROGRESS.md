@@ -90,6 +90,7 @@ Native: read-only ☐   writes ☐   downloads ☐   uploads ☐   tested on pho
 ```
 
 ## 6. Change log (newest first)
+- 25 Dec 2026 — Manifest correction: removed `inspection.upload_certificate`. The web has no such button; `cert-upload.js` is the picture/PDF upload inside the public and private school edit forms, so it is part of School General Data edit.
 - 25 Dec 2026 — Import Staff, part 2: native read-only **Check Import File (no saving)** (admin; template headers, new/existing/problem counts). Saving, column mapping, date review still web-only. Build and phone test pending.
 - 25 Dec 2026 — Import Staff, part 1: native **Download Excel Template** (admin; same headers, sheet and file name as the web). Upload, column mapping, review and confirm are still web-only. Build and phone test pending.
 - 25 Dec 2026 — Awaiting Posting **Excel** and **Print** native (same file name and columns as the web). Manifest `hr.awaiting_excel_print` native. Build and phone test pending.
