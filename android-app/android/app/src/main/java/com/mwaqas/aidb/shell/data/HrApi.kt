@@ -123,6 +123,20 @@ object HrApi {
         return if (data is JSONArray) data else JSONArray()
     }
 
+    /** For the import check: which Personal Nos, CNICs and EMIS codes already exist. */
+    suspend fun importLookup(pnos: List<String>, cnics: List<String>, emis: List<String>, token: String): Triple<Set<String>, Set<String>, Set<String>> {
+        suspend fun found(col: String, values: List<String>): Set<String> {
+            val out = HashSet<String>()
+            for (chunk in values.chunked(200)) {
+                val f = JSONObject().put(col, JSONObject().put("in", JSONArray(chunk)))
+                val a = gatewaySelect("staff", col, f, null, token)
+                for (i in 0 until a.length()) out.add(a.getJSONObject(i).text(col).trim())
+            }
+            return out
+        }
+        return Triple(found("personal_no", pnos), found("cnic", cnics), schoolPlaces(emis, token).keys)
+    }
+
     /** The staff of one status sheet, narrowed to the user's area exactly like the web (_buildUserSchoolFilter on school_emis_code). */
     suspend fun staff(sheet: HrSheet, u: UserProfile, token: String): List<HrStaff> {
         val orders = JSONArray().put(JSONObject().put("col", "name_of_teacher").put("ascending", true))

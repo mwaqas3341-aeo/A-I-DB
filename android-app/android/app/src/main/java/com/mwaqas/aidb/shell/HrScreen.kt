@@ -128,6 +128,9 @@ private class HrController(
 
     private suspend fun token() = repo.accessToken()
 
+    suspend fun importLookup(pnos: List<String>, cnics: List<String>, emis: List<String>) =
+        HrApi.importLookup(pnos, cnics, emis, token())
+
     private fun fail(e: Exception) {
         if (e is kotlinx.coroutines.CancellationException) throw e
         toast(null, e.message ?: "Something went wrong.")
@@ -1759,6 +1762,7 @@ private fun HrBody(c: HrController, user: UserProfile, openWeb: (String?) -> Uni
 
         if (isStaff && user.role.trim().equals("admin", ignoreCase = true)) {
             item { ImportTemplateButton() }
+            item { ImportCheckButton(c::importLookup) }
         }
 
         if (sh.key == "AwaitingPosting") {
