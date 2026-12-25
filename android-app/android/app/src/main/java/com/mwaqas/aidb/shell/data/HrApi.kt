@@ -27,6 +27,9 @@ class HrPlaceName(val schoolName: String, val district: String, val wing: String
 
 class HrSchoolHit(val emis: String, val name: String, val tehsil: String, val district: String)
 
+/** One sanctioned seat offered by "Adjusted Against" in the staff form (web: getSeatsForPosting). */
+class HrSeat(val id: String, val label: String, val vacant: Int, val sanctioned: Int, val filled: Int)
+
 class SneFilters(val district: String, val wing: String, val tehsil: String, val markaz: String, val emis: String)
 class SneData(val teaching: SneCategory, val nonTeaching: SneCategory)
 
@@ -728,6 +731,144 @@ object HrApi {
         val payload = JSONObject().put("p_personal_no", pno).put("p_target_emis", targetEmis)
             .put("p_notification_no", notificationNo).put("p_joining_date", joiningDate).put("p_caller_name", userName)
         return gatewayRpc("staff_transfer_in_privileged", payload, token)
+    }
+
+    // ---- Add Staff / Edit Record (web: addStaffRow, updateStaffRow and the form's lookups) ----
+
+    /** Active designation names, optionally of one category (teaching / non_teaching), A to Z (web: getStaffDesignations). */
+    suspend fun designationNames(category: String, token: String): List<String> {
+        val f = JSONObject().put("active", true)
+        if (category.isNotEmpty()) f.put("category", category)
+        val a = gatewaySelect("staff_designations", "*", f, JSONArray().put(JSONObject().put("col", "name").put("ascending", true)), token)
+        val out = ArrayList<String>()
+        for (i in 0 until a.length()) out.add(a.getJSONObject(i).text("name"))
+        return out
+    }
+
+    /** Designation name -> category for every designation (web: getDesignationCategoryMap). */
+    suspend fun designationCategoryMap(token: String): Map<String, String> {
+        val a = gatewaySelect("staff_designations", "name, category", JSONObject(), null, token)
+        val m = LinkedHashMap<String, String>()
+        for (i in 0 until a.length()) {
+            val o = a.getJSONObject(i)
+            m[o.text("name")] = o.text("category").ifEmpty { "teaching" }
+        }
+        return m
+    }
+
+    /** The sanctioned seats of a school for one designation group, with their counts (web: getSeatsForPosting). */
+    suspend fun seatsForPosting(emis: String, group: String, token: String): List<HrSeat> {
+        val (data, err) = gatewayRpcRaw("seats_for_posting", JSONObject().put("p_emis", emis).put("p_designation_group", group), token)
+        if (err != null) throw Exception(err)
+        val out = ArrayList<HrSeat>()
+        if (data is JSONArray) {
+            for (i in 0 until data.length()) {
+                val o = data.getJSONObject(i)
+                val vacant = o.optInt("vacant_count", 0)
+                val sanctioned = o.optInt("sanctioned_count", 0)
+                val filled = o.optInt("filled_count", 0)
+                var label = o.text("subject_label").ifEmpty { o.text("designation") } + " — Grade " + o.text("grade") +
+                    (if (o.optBoolean("is_head_post", false)) " (Head)" else "") +
+                    " — Sanctioned: " + sanctioned + ", Filled: " + filled + ", Vacant: " + vacant
+                if (vacant <= 0) label += "  ⚠ FULL"
+                out.add(HrSeat(o.text("id"), label, vacant, sanctioned, filled))
+            }
+        }
+        return out
+    }
+
+    /** The two columns the lists do not carry: Designation Group and the seat the person is adjusted against. */
+    suspend fun staffFormExtras(pno: String, token: String): Pair<String, String> {
+        val s = staffOne(pno, "designation_group, posted_against_seat_id", token)
+        return Pair(s?.text("designation_group") ?: "", s?.text("posted_against_seat_id") ?: "")
+    }
+
+    /** True when another staff record you can see already has this value (web: checkPersonalNoDuplicate / checkCnicDuplicate / checkIbanDuplicate). */
+    suspend fun staffHasValue(column: String, value: String, excludePno: String, token: String): Boolean {
+        val a = gatewaySelect("staff", "personal_no", JSONObject().put(column, value), null, token)
+        for (i in 0 until a.length()) {
+            if (a.getJSONObject(i).text("personal_no") != excludePno) return true
+        }
+        return false
+    }
+
+    /** A date typed or stored in any of the usual formats, as YYYY-MM-DD ("" when it cannot be read) (web: toDateInputVal). */
+    fun toDateInput(text: String): String {
+        val s = text.trim()
+        if (s.isEmpty()) return ""
+        val iso = Regex("^(\\d{4})-(\\d{2})-(\\d{2})").find(s)
+        if (iso != null) return iso.groupValues[1] + "-" + iso.groupValues[2] + "-" + iso.groupValues[3]
+        val mon = Regex("^(\\d{1,2})-([A-Za-z]{3})-(\\d{4})$").find(s)
+        if (mon != null) {
+            val idx = MONTH_NAMES.indexOfFirst { it.equals(mon.groupValues[2], ignoreCase = true) }
+            if (idx < 0) return ""
+            return mon.groupValues[3] + "-" + (idx + 1).toString().padStart(2, '0') + "-" + mon.groupValues[1].padStart(2, '0')
+        }
+        val num = Regex("^(\\d{1,2})[-/](\\d{1,2})[-/](\\d{4})$").find(s)
+        if (num != null) {
+            var day = num.groupValues[1].toInt()
+            var mo = num.groupValues[2].toInt()
+            if (day > 31) return ""
+            if (mo > 12 && day <= 12) { val t = day; day = mo; mo = t }
+            if (mo > 12) return ""
+            return num.groupValues[3] + "-" + mo.toString().padStart(2, '0') + "-" + day.toString().padStart(2, '0')
+        }
+        return ""
+    }
+
+    /** Add Staff: school details always come from the EMIS itself, never from the form (web: addStaffRow). */
+    suspend fun addStaff(data: Map<String, String>, userName: String, token: String): HrResult {
+        val row = JSONObject()
+        for ((k, v) in data) row.put(k, v)
+        row.put("status", "active").put("changes_made_by", userName).put("changes_made_at", nowIso())
+        val emis = data["school_emis_code"] ?: ""
+        if (emis.isNotEmpty()) {
+            val sc = schoolByEmis(emis, token)
+            if (sc != null) {
+                row.put("school_name", sc.schoolName).put("markaz_name", sc.markaz).put("district", sc.district).put("wing", sc.wing).put("tehsil", sc.tehsil)
+            }
+        }
+        val err = gatewayInsert("staff", sanitized(row), token)
+        if (err != null) return HrResult(false, err)
+        try {
+            gatewayInsert(
+                "staff_events",
+                JSONObject().put("personal_no", data["personal_no"] ?: "").put("employee_name", data["name_of_teacher"] ?: "").put("event_type", "create").put("created_by", userName),
+                token,
+            )
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        }
+        return HrResult(true, "Staff record added successfully.")
+    }
+
+    /** Edit Record: never changes the status or the Personal No.; school details re-derived from the EMIS (web: updateStaffRow). */
+    suspend fun updateStaff(pno: String, data: Map<String, String>, userName: String, token: String): HrResult {
+        val row = JSONObject()
+        for ((k, v) in data) row.put(k, v)
+        row.remove("personal_no")
+        row.remove("status")
+        row.put("changes_made_by", userName).put("changes_made_at", nowIso())
+        val emis = data["school_emis_code"] ?: ""
+        if (emis.isNotEmpty()) {
+            val sc = schoolByEmis(emis, token)
+            if (sc != null) {
+                row.put("school_name", sc.schoolName).put("markaz_name", sc.markaz).put("district", sc.district).put("wing", sc.wing).put("tehsil", sc.tehsil)
+            }
+        }
+        val r = privilegedUpdate(pno, row, token)
+        if (!r.ok) return r
+        try {
+            gatewayInsert(
+                "staff_events",
+                JSONObject().put("personal_no", pno).put("employee_name", data["name_of_teacher"] ?: "").put("event_type", "update")
+                    .put("details", JSONObject().put("updated_fields", JSONArray(data.keys.toList()))).put("created_by", userName),
+                token,
+            )
+        } catch (e: Exception) {
+            if (e is kotlinx.coroutines.CancellationException) throw e
+        }
+        return HrResult(true, "Record updated successfully.")
     }
 
     // ---- Delete, Renew Contract, Revert / Undo (web: deleteStaffRow, renewStaffContract, revertToActiveStaff) ----

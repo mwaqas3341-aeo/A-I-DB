@@ -16,6 +16,8 @@ object NativeActions {
         "hr.undo_revert",
         "hr.renew_contract",
         "hr.td_from_staff",
+        "hr.add_staff",
+        "hr.edit_record",
         "hr.promotion",
         "hr.retirement",
         "hr.resignation",

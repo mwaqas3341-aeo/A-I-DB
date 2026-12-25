@@ -36,6 +36,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -60,6 +61,7 @@ import com.mwaqas.aidb.shell.data.HrSheet
 import com.mwaqas.aidb.shell.data.HrPlaceName
 import com.mwaqas.aidb.shell.data.HrResult
 import com.mwaqas.aidb.shell.data.HrSchoolHit
+import com.mwaqas.aidb.shell.data.HrSeat
 import com.mwaqas.aidb.shell.data.HrStaff
 import com.mwaqas.aidb.shell.data.HrTableData
 import com.mwaqas.aidb.shell.data.PlainXlsx
@@ -503,6 +505,7 @@ private class HrController(
                     tiOpen = false
                     rcRow = null
                     tsfRow = null
+                    sfOpen = false
                     detail = null
                     acting = false
                     applyFilter()
@@ -688,6 +691,394 @@ private class HrController(
             confirm = HrConfirm("Confirm " + kind, "Confirm " + kind + " for " + name + "?\nRecord will be moved out of Active Staff.", "Confirm") {
                 runWrite("Action completed.", "") { HrApi.separation(pno, kind, date, notif, who, token()) }
             }
+        }
+    }
+
+    // ---- Add Staff / Edit Record (web: openStaffFormModal, sfmValidate, sfmDoSave) ----
+    var sfOpen by mutableStateOf(false)
+    var sfMode by mutableStateOf("add")
+    val sf = mutableStateMapOf<String, String>()
+    val sfErr = mutableStateMapOf<String, String>()
+    var sfCategory by mutableStateOf("")
+    var sfDesignations by mutableStateOf<List<String>>(emptyList())
+    var sfSeats by mutableStateOf<List<HrSeat>>(emptyList())
+    var sfSeatsMsg by mutableStateOf("Select a school and Designation Group first…")
+    var sfEmisInfo by mutableStateOf("")
+    var sfPnoInfo by mutableStateOf("")
+    var sfCnicInfo by mutableStateOf("")
+    var sfIbanInfo by mutableStateOf("")
+    private var sfPnoStatus = "unchecked"
+    private var sfCnicStatus = "unchecked"
+    private var sfIbanStatus = "unchecked"
+    private var sfOwnCnic = ""
+    private var sfOwnIban = ""
+    private var sfOwnPno = ""
+
+    private val sfDateCols = setOf(
+        "date_of_birth", "date_of_permanentization", "contract_start_date", "contract_expected_end_date",
+        "date_of_entry_govt_service", "date_of_posting_present_school", "date_of_joining_present_scale",
+    )
+
+    private val sfCols = listOf(
+        "school_emis_code", "school_name", "markaz_name", "district", "wing", "tehsil", "personal_no", "name_of_teacher", "parent_name",
+        "date_of_birth", "gender", "designation", "designation_group", "posted_against_seat_id", "working_as_head", "bps", "pps", "nature_of_job",
+        "date_of_permanentization", "contract_start_date", "contract_tenure_months", "contract_expected_end_date", "date_of_entry_govt_service",
+        "first_place_of_posting", "date_of_posting_present_school", "date_of_joining_present_scale", "subject", "academic_qualification",
+        "professional_qualification", "cell_no", "whatsapp_no", "email_id", "cnic", "address_as_per_cnic", "bank_name_branch_code", "salary_account_iban_no",
+    )
+
+    /** An AEO is an office-level post: no school EMIS, and the area is typed in by hand (as on the web form). */
+    fun sfIsAeo(): Boolean {
+        val d = (sf["designation"] ?: "").trim().uppercase()
+        return d == "AEO" || d == "AREA EDUCATION OFFICER"
+    }
+
+    fun openStaffForm(mode: String, row: HrStaff?) {
+        sfMode = mode
+        sf.clear()
+        sfErr.clear()
+        sfCategory = ""
+        sfDesignations = emptyList()
+        sfSeats = emptyList()
+        sfSeatsMsg = "Select a school and Designation Group first…"
+        sfEmisInfo = ""
+        sfPnoInfo = ""
+        sfCnicInfo = ""
+        sfIbanInfo = ""
+        sfPnoStatus = "unchecked"
+        sfCnicStatus = "unchecked"
+        sfIbanStatus = "unchecked"
+        sfOwnCnic = ""
+        sfOwnIban = ""
+        sfOwnPno = ""
+        for (c in sfCols) sf[c] = ""
+        if (row != null) {
+            for (c in sfCols) {
+                val raw = row.f(c)
+                sf[c] = if (c in sfDateCols) HrApi.toDateInput(raw) else raw
+            }
+            sfOwnCnic = row.f("cnic")
+            sfOwnIban = row.f("salary_account_iban_no").trim().uppercase()
+            sfOwnPno = row.f("personal_no")
+            sfCalcExpectedEnd()
+        }
+        sfOpen = true
+        scope.launch {
+            try {
+                if (row != null) {
+                    val des = row.f("designation")
+                    if (des.isNotEmpty()) sfCategory = HrApi.designationCategoryMap(token())[des] ?: ""
+                    sfLoadDesignations(sfCategory, des)
+                    val ex = HrApi.staffFormExtras(row.f("personal_no"), token())
+                    sf["designation_group"] = ex.first
+                    sf["posted_against_seat_id"] = ex.second
+                    sfRefreshSeats()
+                }
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            }
+        }
+    }
+
+    fun closeStaffForm() {
+        sfOpen = false
+    }
+
+    private suspend fun sfLoadDesignations(category: String, keep: String) {
+        if (category.isEmpty()) {
+            sfDesignations = if (keep.isNotEmpty()) listOf(keep) else emptyList()
+            return
+        }
+        val names = HrApi.designationNames(category, token())
+        sfDesignations = if (keep.isNotEmpty() && !names.contains(keep)) names + keep else names
+    }
+
+    /** Teaching / Non-Teaching: a manual switch clears the designation and loads the matching list (web: sfmOnStaffCategoryChange). */
+    fun sfPickCategory(cat: String) {
+        sfCategory = cat
+        sf["designation"] = ""
+        sfErr.remove("designation")
+        scope.launch {
+            try {
+                sfLoadDesignations(cat, "")
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+            }
+        }
+    }
+
+    private fun sfRefreshSeats() {
+        val emis = sf["school_emis_code"] ?: ""
+        val group = sf["designation_group"] ?: ""
+        if (!dateRxEightDigits.matches(emis) || group.isEmpty()) {
+            sfSeats = emptyList()
+            sfSeatsMsg = "Select a school and Designation Group first…"
+            return
+        }
+        sfSeatsMsg = "⏳ Loading seats…"
+        scope.launch {
+            try {
+                val seats = HrApi.seatsForPosting(emis, group, token())
+                if ((sf["school_emis_code"] ?: "") != emis || (sf["designation_group"] ?: "") != group) return@launch
+                sfSeats = seats
+                sfSeatsMsg = if (seats.isEmpty()) "No sanctioned seats found for this school + group" else "Select a seat…"
+                val keep = sf["posted_against_seat_id"] ?: ""
+                if (keep.isNotEmpty() && seats.none { it.id == keep }) sf["posted_against_seat_id"] = ""
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                sfSeats = emptyList()
+                sfSeatsMsg = "⚠ Could not load seats — try again"
+            }
+        }
+    }
+
+    private fun sfCalcExpectedEnd() {
+        val start = sf["contract_start_date"] ?: ""
+        val months = (sf["contract_tenure_months"] ?: "").toIntOrNull() ?: 0
+        if (months == 0 || !dateRx.matches(start)) {
+            sf["contract_expected_end_date"] = ""
+            return
+        }
+        val p = start.split("-")
+        val cal = java.util.Calendar.getInstance()
+        cal.clear()
+        cal.set(p[0].toInt(), (p[1].toInt() - 1) + months, p[2].toInt())
+        cal.add(java.util.Calendar.DAY_OF_MONTH, -1)
+        sf["contract_expected_end_date"] = cal.get(java.util.Calendar.YEAR).toString() + "-" +
+            (cal.get(java.util.Calendar.MONTH) + 1).toString().padStart(2, '0') + "-" + cal.get(java.util.Calendar.DAY_OF_MONTH).toString().padStart(2, '0')
+    }
+
+    /** Every keystroke in the form comes through here; some fields have side effects (lookups, toggles). */
+    fun sfSet(col: String, value: String) {
+        sfErr.remove(col)
+        when (col) {
+            "school_emis_code" -> sfSetEmis(value)
+            "personal_no" -> sfOnPno(value)
+            "cnic" -> sfOnCnic(value)
+            "salary_account_iban_no" -> sfOnIban(value)
+            "cell_no", "whatsapp_no" -> sf[col] = value.filter { it in '0'..'9' }.take(11)
+            "designation_group" -> {
+                sf[col] = value
+                sfRefreshSeats()
+            }
+            "nature_of_job" -> {
+                sf[col] = value
+                if (value != "Permanent") sf["date_of_permanentization"] = ""
+                if (value != "Contract") {
+                    sf["contract_start_date"] = ""
+                    sf["contract_tenure_months"] = ""
+                    sf["contract_expected_end_date"] = ""
+                }
+            }
+            "contract_start_date", "contract_tenure_months" -> {
+                sf[col] = value
+                sfCalcExpectedEnd()
+            }
+            else -> sf[col] = value
+        }
+    }
+
+    private fun sfSetEmis(value: String) {
+        val d = value.filter { it in '0'..'9' }.take(8)
+        sf["school_emis_code"] = d
+        sfEmisInfo = ""
+        if (!(sfIsAeo() && d.isEmpty())) {
+            for (k in listOf("school_name", "markaz_name", "district", "wing", "tehsil")) sf[k] = ""
+        }
+        if (d.length != 8) return
+        scope.launch {
+            try {
+                val info = HrApi.schoolByEmis(d, token())
+                if ((sf["school_emis_code"] ?: "") != d) return@launch
+                val inArea = schoolsStatus != "ready" || schools.any { it.e == d }
+                if (info == null || !inArea) {
+                    sfErr["school_emis_code"] = "⚠ EMIS code not found in Schools data."
+                    return@launch
+                }
+                sf["school_name"] = info.schoolName
+                sf["markaz_name"] = info.markaz
+                sf["district"] = info.district
+                sf["wing"] = info.wing
+                sf["tehsil"] = info.tehsil
+                sfEmisInfo = "✓ " + info.district + " › " + info.wing + " › " + info.tehsil + " › " + info.schoolName.ifEmpty { info.markaz }
+                sfRefreshSeats()
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                sfErr["school_emis_code"] = "Could not check that EMIS right now."
+            }
+        }
+    }
+
+    private fun sfOnPno(value: String) {
+        val d = value.filter { it in '0'..'9' }.take(8)
+        sf["personal_no"] = d
+        sfPnoInfo = ""
+        sfPnoStatus = "unchecked"
+        if (sfMode != "add" || d.length < 8) return
+        sfPnoStatus = "checking"
+        sfPnoInfo = "⏳ Verifying across all records…"
+        scope.launch {
+            try {
+                val dup = HrApi.staffHasValue("personal_no", d, "", token())
+                if ((sf["personal_no"] ?: "") != d) return@launch
+                sfPnoStatus = if (dup) "duplicate" else "available"
+                sfPnoInfo = if (dup) "⚠ Personal No. already exists in \"Staff\"." else "✓ No issue with this number found, good to go."
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                sfPnoStatus = "unchecked"
+                sfPnoInfo = ""
+            }
+        }
+    }
+
+    private fun sfOnCnic(value: String) {
+        val d = value.filter { it in '0'..'9' }.take(13)
+        sf["cnic"] = d
+        sfCnicInfo = ""
+        sfCnicStatus = "unchecked"
+        if (d.length != 13) return
+        if (sfMode == "edit" && d == sfOwnCnic) {
+            sfCnicStatus = "available"
+            return
+        }
+        sfCnicStatus = "checking"
+        sfCnicInfo = "⏳ Verifying CNIC across all records…"
+        val own = if (sfMode == "edit") sfOwnPno else ""
+        scope.launch {
+            try {
+                val dup = HrApi.staffHasValue("cnic", d, own, token())
+                if ((sf["cnic"] ?: "") != d) return@launch
+                sfCnicStatus = if (dup) "duplicate" else "available"
+                sfCnicInfo = if (dup) "⚠ CNIC already exists in \"Staff\"." else "✓ No issue with this number found, good to go."
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                sfCnicStatus = "unchecked"
+                sfCnicInfo = ""
+            }
+        }
+    }
+
+    private val sfIbanRx = Regex("^PK\\d{2}[A-Z0-9]{20}$")
+
+    private fun sfOnIban(value: String) {
+        val u = value.uppercase().filter { it.isLetterOrDigit() }.take(24)
+        sf["salary_account_iban_no"] = u
+        sfIbanInfo = ""
+        sfIbanStatus = "unchecked"
+        if (u.length != 24) return
+        if (!sfIbanRx.matches(u)) {
+            sfErr["salary_account_iban_no"] = "Pakistani IBAN: PK + 2 digits + 20 alphanumeric chars (24 total)."
+            return
+        }
+        if (sfMode == "edit" && u == sfOwnIban) {
+            sfIbanStatus = "available"
+            return
+        }
+        sfIbanStatus = "checking"
+        sfIbanInfo = "⏳ Verifying IBAN across all records…"
+        val own = if (sfMode == "edit") sfOwnPno else ""
+        scope.launch {
+            try {
+                val dup = HrApi.staffHasValue("salary_account_iban_no", u, own, token())
+                if ((sf["salary_account_iban_no"] ?: "") != u) return@launch
+                sfIbanStatus = if (dup) "duplicate" else "available"
+                sfIbanInfo = if (dup) "⚠ IBAN already exists in \"Staff\"." else "✓ No issue with this number found, good to go."
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                sfIbanStatus = "unchecked"
+                sfIbanInfo = ""
+            }
+        }
+    }
+
+    /** The web form's checks, with the same messages. Returns true when the form can be saved. */
+    private fun sfValidate(): Boolean {
+        sfErr.clear()
+        var ok = true
+        fun v(c: String): String = (sf[c] ?: "").trim()
+        fun bad(c: String, msg: String) { sfErr[c] = msg; ok = false }
+
+        val pno = v("personal_no")
+        if (pno.isEmpty()) bad("personal_no", "Personal No. is required.")
+        else if (pno.length != 8) bad("personal_no", "Must be exactly 8 digits.")
+        else if (sfPnoStatus == "duplicate") bad("personal_no", "This Personal No. already exists in another record.")
+        else if (sfPnoStatus == "checking") bad("personal_no", "Still verifying — please wait a moment and try again.")
+
+        val emis = v("school_emis_code")
+        if (emis.isEmpty()) {
+            if (!sfIsAeo()) bad("school_emis_code", "EMIS Code is required.")
+            else if (v("district").isEmpty() || v("wing").isEmpty() || v("tehsil").isEmpty()) bad("school_emis_code", "AEO: enter District, Wing and Tehsil (EMIS is not required).")
+        } else if (!dateRxEightDigits.matches(emis)) {
+            bad("school_emis_code", "Must be exactly 8 digits.")
+        } else if (v("school_name").isEmpty() && v("markaz_name").isEmpty()) {
+            bad("school_emis_code", "EMIS not found in Schools data.")
+        }
+
+        if (v("nature_of_job") == "Contract") {
+            if (v("contract_start_date").isNotEmpty() && v("contract_tenure_months").isEmpty()) bad("contract_tenure_months", "Select a tenure to calculate the Expected End Date.")
+            if (v("contract_tenure_months").isNotEmpty() && v("contract_start_date").isEmpty()) bad("contract_start_date", "Contract Start Date is required to calculate the Expected End Date.")
+        }
+
+        if (v("name_of_teacher").isEmpty()) bad("name_of_teacher", "Name of Teacher is required.")
+
+        val bps = v("bps")
+        if (bps.isNotEmpty() && (bps.toDoubleOrNull() == null || bps.toDouble() < 1 || bps.toDouble() > 22)) bad("bps", "BPS must be 1–22.")
+        val pps = v("pps")
+        if (pps.isNotEmpty() && (pps.toDoubleOrNull() == null || pps.toDouble() < 1 || pps.toDouble() > 22)) bad("pps", "PPS must be 1–22.")
+
+        for (c in sfDateCols) {
+            if (c == "contract_expected_end_date") continue
+            val d = v(c)
+            if (d.isNotEmpty() && !dateRx.matches(d)) bad(c, "Date must be written as YYYY-MM-DD.")
+        }
+
+        val cell = v("cell_no")
+        if (cell.isNotEmpty() && cell.length != 11) bad("cell_no", "Must be exactly 11 digits.")
+        val wa = v("whatsapp_no")
+        if (wa.isNotEmpty() && wa.length != 11) bad("whatsapp_no", "Must be exactly 11 digits.")
+        val email = v("email_id")
+        if (email.isNotEmpty() && !Regex("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$").matches(email)) bad("email_id", "Enter a valid email address.")
+
+        val cnic = v("cnic")
+        if (cnic.isNotEmpty() && cnic.length != 13) bad("cnic", "CNIC must be exactly 13 digits.")
+        else if (sfCnicStatus == "duplicate") bad("cnic", "This CNIC already exists in another record.")
+        else if (sfCnicStatus == "checking") bad("cnic", "Still verifying CNIC — please wait a moment and try again.")
+
+        val iban = v("salary_account_iban_no").uppercase()
+        if (iban.isNotEmpty() && !sfIbanRx.matches(iban)) bad("salary_account_iban_no", "Pakistani IBAN: PK + 2 digits + 20 alphanumeric chars (24 total).")
+        else if (sfIbanStatus == "duplicate") bad("salary_account_iban_no", "This IBAN already exists in another record.")
+        else if (sfIbanStatus == "checking") bad("salary_account_iban_no", "Still verifying IBAN — please wait a moment and try again.")
+
+        return ok
+    }
+
+    fun sfSubmit() {
+        if (acting) return
+        if (!sfValidate()) {
+            toast(null, "Please fix the highlighted errors before saving.")
+            return
+        }
+        val seat = sfSeats.firstOrNull { it.id == (sf["posted_against_seat_id"] ?: "") }
+        if (seat != null && seat.vacant <= 0) {
+            confirm = HrConfirm(
+                "Seat is full",
+                "This seat is already fully filled (Sanctioned: " + seat.sanctioned + ", Filled: " + seat.filled + ").\n\n" +
+                    "You can still adjust this employee against it, but it will show as overfilled in Seat Management and SNE.\n\nContinue anyway?",
+                "Continue",
+            ) { sfDoSave() }
+        } else {
+            sfDoSave()
+        }
+    }
+
+    private fun sfDoSave() {
+        val data = LinkedHashMap<String, String>()
+        for (c in sfCols) data[c] = (sf[c] ?: "").trim()
+        val mode = sfMode
+        val who = user.name
+        val pno = data["personal_no"] ?: ""
+        runWrite(if (mode == "add") "Staff member added successfully." else "Record updated successfully.", "") {
+            if (mode == "add") HrApi.addStaff(data, who, token()) else HrApi.updateStaff(pno, data, who, token())
         }
     }
 
@@ -1257,6 +1648,7 @@ fun HrScreen(user: UserProfile, openWeb: (String?) -> Unit) {
     if (c.tiOpen) HrTransferInDialog(c)
     if (c.rcRow != null) HrRenewDialog(c)
     if (c.tsfRow != null) HrTdFromStaffDialog(c)
+    if (c.sfOpen) HrStaffFormDialog(c)
     val cf = c.confirm
     if (cf != null) {
         AlertDialog(
@@ -1357,6 +1749,7 @@ private fun HrBody(c: HrController, user: UserProfile, openWeb: (String?) -> Uni
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                         Button(onClick = { c.startHeadDownload() }, enabled = c.loaded && !c.downloading) { Text("Head Teachers List", fontSize = 12.sp) }
+                        Button(onClick = { c.openStaffForm("add", null) }, enabled = !c.acting) { Text("Add New Staff", fontSize = 12.sp) }
                         Button(onClick = { c.openTransferIn() }, enabled = !c.acting) { Text("Transfer In", fontSize = 12.sp) }
                         if (c.downloading) CircularProgressIndicator(Modifier.width(18.dp).height(18.dp), strokeWidth = 2.dp)
                     }
@@ -1520,6 +1913,7 @@ private fun HrDetailDialog(c: HrController, r: HrStaff, user: UserProfile, openW
                         }
                     }
                     if (c.sheet.key == "Staff") {
+                        Button(onClick = { c.openStaffForm("edit", r) }, enabled = !c.acting, modifier = Modifier.fillMaxWidth()) { Text("✏️ Edit Record") }
                         Button(onClick = { c.openTdFromStaff(r) }, enabled = !c.acting, modifier = Modifier.fillMaxWidth()) { Text("🕒 Temporary Duty") }
                     }
                     if (c.sheet.key == "Staff" && user.role.trim().equals("admin", ignoreCase = true)) {
@@ -1842,6 +2236,110 @@ private fun HrAssignDialog(c: HrController) {
                 Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = { c.closeAssign() }, modifier = Modifier.weight(1f)) { Text("Cancel") }
                     Button(onClick = { c.submitAssign() }, enabled = c.aEmis.isNotEmpty() && !c.acting, modifier = Modifier.weight(1f)) { Text("Confirm") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HrFormField(c: HrController, col: String, label: String, enabled: Boolean = true, numeric: Boolean = false, hint: String = "", info: String = "") {
+    OutlinedTextField(
+        value = c.sf[col] ?: "", onValueChange = { c.sfSet(col, it) }, label = { Text(label) },
+        placeholder = { if (hint.isNotEmpty()) Text(hint) }, singleLine = true, enabled = enabled,
+        isError = (c.sfErr[col] ?: "").isNotEmpty(),
+        keyboardOptions = KeyboardOptions(keyboardType = if (numeric) KeyboardType.Number else KeyboardType.Text),
+        modifier = Modifier.fillMaxWidth(),
+    )
+    val e = c.sfErr[col] ?: ""
+    if (e.isNotEmpty()) Text(e, fontSize = 12.sp, color = HRED)
+    else if (info.isNotEmpty()) Text(info, fontSize = 12.sp, color = if (info.startsWith("⚠")) HRED else MaterialTheme.colorScheme.onSurfaceVariant)
+}
+
+private val SF_TENURES = listOf("3" to "3 Months", "6" to "6 Months", "12" to "1 Year", "18" to "1.5 Years", "24" to "2 Years", "36" to "3 Years", "48" to "4 Years", "60" to "5 Years")
+
+@Composable
+private fun HrStaffFormDialog(c: HrController) {
+    val edit = c.sfMode == "edit"
+    val aeo = c.sfIsAeo()
+    val isPermanent = (c.sf["nature_of_job"] ?: "") == "Permanent"
+    val isContract = (c.sf["nature_of_job"] ?: "") == "Contract"
+    Dialog(onDismissRequest = { c.closeStaffForm() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxSize()) {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.fillMaxWidth().background(HBLUE).padding(14.dp)) {
+                    Text(if (edit) "Edit Staff Record" else "Add New Staff Member", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                }
+                Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("School", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = HBLUE)
+                    HrFormField(c, "school_emis_code", "School EMIS Code *", numeric = true, hint = if (aeo) "Not required for AEO" else "8-digit EMIS code", info = c.sfEmisInfo)
+                    HrFormField(c, "school_name", "School Name", enabled = false)
+                    HrFormField(c, "markaz_name", "Markaz Name", enabled = aeo)
+                    HrFormField(c, "district", "District", enabled = aeo)
+                    HrFormField(c, "wing", "Wing", enabled = aeo)
+                    HrFormField(c, "tehsil", "Tehsil", enabled = aeo)
+
+                    Text("Personal Information", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = HBLUE, modifier = Modifier.padding(top = 8.dp))
+                    HrFormField(c, "personal_no", "Personal No. *", enabled = !edit, numeric = true, hint = "Unique 8-digit number", info = c.sfPnoInfo)
+                    HrFormField(c, "name_of_teacher", "Name of Teacher *")
+                    HrFormField(c, "parent_name", "Parent Name")
+                    HrFormField(c, "date_of_birth", "Date of Birth (YYYY-MM-DD)")
+                    HDrop("Gender", "Select…", listOf("Male", "Female", "Other"), c.sf["gender"] ?: "", true, Modifier.fillMaxWidth()) { c.sfSet("gender", it) }
+                    HrFormField(c, "cnic", "CNIC", numeric = true, hint = "13-digit CNIC", info = c.sfCnicInfo)
+                    HrFormField(c, "address_as_per_cnic", "Address as per CNIC")
+
+                    Text("Posting", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = HBLUE, modifier = Modifier.padding(top = 8.dp))
+                    HDrop(
+                        "Staff Category", "Select…", listOf("Teaching Staff", "Non-Teaching Staff"),
+                        when (c.sfCategory) { "teaching" -> "Teaching Staff"; "non_teaching" -> "Non-Teaching Staff"; else -> "" },
+                        true, Modifier.fillMaxWidth(),
+                    ) { c.sfPickCategory(if (it == "Teaching Staff") "teaching" else if (it == "Non-Teaching Staff") "non_teaching" else "") }
+                    HDrop(
+                        "Designation", if (c.sfCategory.isEmpty() && c.sfDesignations.isEmpty()) "Select a Staff Category first…" else "Select…",
+                        c.sfDesignations, c.sf["designation"] ?: "", c.sfDesignations.isNotEmpty(), Modifier.fillMaxWidth(),
+                    ) { c.sfSet("designation", it) }
+                    HDrop("Working as Head", "Select…", listOf("Yes", "No"), c.sf["working_as_head"] ?: "", true, Modifier.fillMaxWidth()) { c.sfSet("working_as_head", it) }
+                    HDrop(
+                        "Designation Group", "Select…", listOf("PST/ESE", "EST/SESE", "SST/SSE", "Clerk", "Non-Teaching"),
+                        c.sf["designation_group"] ?: "", true, Modifier.fillMaxWidth(),
+                    ) { c.sfSet("designation_group", it) }
+                    HDrop(
+                        "Adjusted Against", c.sfSeatsMsg, c.sfSeats.map { it.label },
+                        c.sfSeats.firstOrNull { it.id == (c.sf["posted_against_seat_id"] ?: "") }?.label ?: "",
+                        c.sfSeats.isNotEmpty(), Modifier.fillMaxWidth(),
+                    ) { picked -> c.sfSet("posted_against_seat_id", c.sfSeats.firstOrNull { it.label == picked }?.id ?: "") }
+                    HrFormField(c, "bps", "BPS", numeric = true, hint = "1–22")
+                    HrFormField(c, "pps", "PPS", numeric = true, hint = "1–22")
+
+                    Text("Employment", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = HBLUE, modifier = Modifier.padding(top = 8.dp))
+                    HDrop("Nature of Job", "Select…", listOf("Permanent", "Contract"), c.sf["nature_of_job"] ?: "", true, Modifier.fillMaxWidth()) { c.sfSet("nature_of_job", it) }
+                    if (isPermanent) HrFormField(c, "date_of_permanentization", "Date of Regularization (YYYY-MM-DD)")
+                    if (isContract) {
+                        HrFormField(c, "contract_start_date", "Contract Start Date (YYYY-MM-DD)")
+                        HDrop(
+                            "Contract Tenure", "Select…", SF_TENURES.map { it.second },
+                            SF_TENURES.firstOrNull { it.first == (c.sf["contract_tenure_months"] ?: "") }?.second ?: "", true, Modifier.fillMaxWidth(),
+                        ) { picked -> c.sfSet("contract_tenure_months", SF_TENURES.firstOrNull { it.second == picked }?.first ?: "") }
+                        HrFormField(c, "contract_expected_end_date", "Contract Expected End Date (auto)", enabled = false)
+                    }
+                    HrFormField(c, "date_of_entry_govt_service", "Date of Entry in Govt. Service (YYYY-MM-DD)")
+                    HrFormField(c, "first_place_of_posting", "First Place of Posting")
+                    HrFormField(c, "date_of_posting_present_school", "Date of Posting in Present School (YYYY-MM-DD)")
+                    HrFormField(c, "date_of_joining_present_scale", "Date of Joining in Present Scale (YYYY-MM-DD)")
+
+                    Text("Qualification and Contact", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = HBLUE, modifier = Modifier.padding(top = 8.dp))
+                    HrFormField(c, "subject", "Subject", hint = "Subject(s) taught")
+                    HrFormField(c, "academic_qualification", "Academic Qualification", hint = "e.g. BA, BSc, MA")
+                    HrFormField(c, "professional_qualification", "Professional Qualification", hint = "e.g. B.Ed, M.Ed")
+                    HrFormField(c, "cell_no", "Cell No", numeric = true, hint = "11-digit number")
+                    HrFormField(c, "whatsapp_no", "WhatsApp No.", numeric = true, hint = "11-digit number")
+                    HrFormField(c, "email_id", "Email ID", hint = "user@example.com")
+                    HrFormField(c, "bank_name_branch_code", "Bank Name & Branch Code", hint = "e.g. HBL – Branch Code 0123")
+                    HrFormField(c, "salary_account_iban_no", "Salary Account IBAN No.", hint = "PK00XXXX0000000000000000", info = c.sfIbanInfo)
+                }
+                Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = { c.closeStaffForm() }, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                    Button(onClick = { c.sfSubmit() }, enabled = !c.acting, modifier = Modifier.weight(1f)) { Text(if (edit) "💾 Save Changes" else "✅ Save Staff Member") }
                 }
             }
         }

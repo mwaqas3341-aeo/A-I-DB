@@ -172,7 +172,7 @@
           "id": "hr.add_staff",
           "label": "Add Staff",
           "placement": "toolbar",
-          "kind": "web",
+          "kind": "native",
           "sheets": [
             "Staff"
           ],
@@ -182,7 +182,7 @@
           "id": "hr.edit_record",
           "label": "Edit Record",
           "placement": "row",
-          "kind": "web",
+          "kind": "native",
           "sheets": [
             "Staff"
           ],
