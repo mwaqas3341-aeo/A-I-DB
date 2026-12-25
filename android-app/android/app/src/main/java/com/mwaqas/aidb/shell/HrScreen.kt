@@ -1757,6 +1757,10 @@ private fun HrBody(c: HrController, user: UserProfile, openWeb: (String?) -> Uni
             }
         }
 
+        if (sh.key == "AwaitingPosting") {
+            item { ApExportButtons(c.tableRows) }
+        }
+
         item {
             ManifestActionButtons("hr", "toolbar", sh.key, emptyMap(), user, openWeb) { msg -> c.afterManifestWrite(msg) }
         }

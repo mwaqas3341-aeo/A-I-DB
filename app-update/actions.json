@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-23",
+  "updatedAt": "2026-12-25",
   "_readme": "Actions manifest. kind=native: coded in the app (id must be listed in NativeActions.kt). kind=web: not in the app yet - the app shows it as 'Open on web' automatically. kind=form: described here (fields + database call) and run by the app with no new build. See android-app/ACTIONS_MANIFEST.md. Validate with: node tools/validate-actions.mjs",
   "modules": [
     {
@@ -259,7 +259,7 @@
           "id": "hr.awaiting_excel_print",
           "label": "Excel / Print",
           "placement": "toolbar",
-          "kind": "web",
+          "kind": "native",
           "sheets": [
             "AwaitingPosting"
           ],
