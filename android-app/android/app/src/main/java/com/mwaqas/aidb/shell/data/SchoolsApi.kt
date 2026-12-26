@@ -152,7 +152,7 @@ object SchoolsApi {
     /** Updates one public school, then re-reads it to confirm the row really changed. */
     suspend fun updateLocation(kind: SchoolKind, id: String, changes: Map<String, String>, token: String) {
         val body = org.json.JSONObject()
-        for ((k, v) in changes) body.put(k, if (k == "physical_address") v else v.toDouble())
+        for ((k, v) in changes) body.put(k, if ((k == "physical_address" || k == "uc_name")) v else v.toDouble())
         val iso = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
         iso.timeZone = java.util.TimeZone.getTimeZone("UTC")
         body.put("updated_at", iso.format(java.util.Date()))
@@ -162,7 +162,7 @@ object SchoolsApi {
         val check = AuthApi.get("${kind.table}?select=*&$where&limit=1", token)
         val row = JSONArray(check.body).optJSONObject(0)
         val saved = row != null && changes.all { (k, v) ->
-            if (k == "physical_address") row.optString(k).trim() == v
+            if ((k == "physical_address" || k == "uc_name")) row.optString(k).trim() == v
             else Math.abs(row.optDouble(k) - v.toDouble()) < 0.0001
         }
         if (!saved) throw Exception("Not saved. You may not have permission for this school.")
