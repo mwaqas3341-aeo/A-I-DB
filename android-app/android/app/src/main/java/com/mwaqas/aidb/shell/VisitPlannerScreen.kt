@@ -61,7 +61,7 @@ fun VisitPlannerScreen(user: UserProfile, vm: VisitsViewModel, openWeb: (String?
 
     if (showDetail && detail.month != null) {
         BackHandler { showDetail = false }
-        MonthDetail(detail, exp, ctx, vm) { showDetail = false }
+        MonthDetail(detail, exp, ctx, vm, user.id) { showDetail = false }
         return
     }
 
@@ -120,7 +120,7 @@ private fun MonthCard(m: VisitMonth, onClick: () -> Unit) {
 }
 
 @Composable
-private fun MonthDetail(d: VisitDetailUi, exp: ExportUi, ctx: Context, vm: VisitsViewModel, onBack: () -> Unit) {
+private fun MonthDetail(d: VisitDetailUi, exp: ExportUi, ctx: Context, vm: VisitsViewModel, userId: String, onBack: () -> Unit) {
     val month = d.month
     val entries = d.entries
     val groups = remember(entries) { entries.groupBy { it.date }.toList() }
@@ -136,6 +136,7 @@ private fun MonthDetail(d: VisitDetailUi, exp: ExportUi, ctx: Context, vm: Visit
             FilterChip(selected = !d.showActual, onClick = { vm.showActual(false) }, enabled = d.hasPlanned, label = { Text("Planned") })
             FilterChip(selected = d.showActual, onClick = { vm.showActual(true) }, enabled = d.hasActual, label = { Text("Actual") })
         }
+        if (!d.loading) AddActualButton { day, leave, comment -> vm.addActual(userId, day, leave, comment) }
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(
                 if (d.loading) "Loading…" else "$schoolVisits school visits · $uniqueSchools schools",

@@ -90,6 +90,7 @@ Native: read-only ☐   writes ☐   downloads ☐   uploads ☐   tested on pho
 ```
 
 ## 6. Change log (newest first)
+- 26 Dec 2026 — Visit Planner actual visits, part 1: native **On Leave** and **Other Duty** (no school) entry from a month page, with the web's date, holiday and leave checks. School visits, edit and delete stay on the web (manifest still `web`).
 - 26 Dec 2026 — School General Data editing, part 1: public schools (SED, Outsourced) can edit address, latitude, longitude from the detail page. Other fields, certificates, private/PEF/PIEMA and add school stay on the web (manifest still `web`). Build and phone test pending.
 - 25 Dec 2026 — Manifest correction: removed `inspection.upload_certificate`. The web has no such button; `cert-upload.js` is the picture/PDF upload inside the public and private school edit forms, so it is part of School General Data edit.
 - 25 Dec 2026 — Import Staff, part 2: native read-only **Check Import File (no saving)** (admin; template headers, new/existing/problem counts). Saving, column mapping, date review still web-only. Build and phone test pending.

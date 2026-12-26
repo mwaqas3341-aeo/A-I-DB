@@ -91,6 +91,29 @@ class VisitsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Adds a Leave or Other Duty entry to the open month, with the web's date checks. */
+    suspend fun addActual(userId: String, day: Int, leave: Boolean, comment: String) {
+        val m = _detail.value.month ?: return
+        val token = repo.accessToken()
+        val date = String.format(java.util.Locale.US, "%04d-%02d-%02d", m.year, m.month, day)
+        val days = java.util.GregorianCalendar(m.year, m.month - 1, 1).getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+        if (day !in 1..days) throw Exception("The date must be inside this month.")
+        VisitApi.actualHolidays(m.year, m.month, token).days[date]?.let {
+            throw Exception("$date is a non-working day. No visit, leave or duty can be recorded on it.")
+        }
+        var planId = VisitApi.actualPlanId(userId, m.year, m.month, token)
+        if (planId != null) {
+            val same = VisitApi.actualEntries(planId, token).filter { it.date == date }
+            if (same.any { it.type == "leave" }) throw Exception("$date is marked On Leave. Remove that entry first.")
+            if (leave && same.isNotEmpty()) throw Exception("$date already has entries. Remove them first to mark the day as leave.")
+        } else {
+            planId = VisitApi.createActualPlan(userId, m.year, m.month, token)
+        }
+        VisitApi.addActualEntry(planId, userId, date, if (leave) "leave" else "other_duty", comment, token)
+        openMonth(m.copy(actualId = planId))
+        showActual(true)
+    }
+
     fun showActual(actual: Boolean) {
         _detail.value = _detail.value.copy(showActual = actual)
         _export.value = ExportUi()

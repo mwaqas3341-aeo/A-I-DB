@@ -254,6 +254,26 @@ object VisitApi {
     }
 
     /** Holidays and vacations that apply to an actual-visits month (same database functions as the web portal). */
+    suspend fun actualPlanId(userId: String, year: Int, month: Int, token: String): String? {
+        val r = AuthApi.get("visit_actual_plans?select=id&user_id=eq.${DashboardApi.enc(userId)}&year=eq.$year&month=eq.$month&limit=1", token)
+        if (r.code !in 200..299) throw Exception("HTTP ${r.code}")
+        return JSONArray(r.body).optJSONObject(0)?.optString("id")
+    }
+
+    suspend fun createActualPlan(userId: String, year: Int, month: Int, token: String): String {
+        val body = JSONObject().put("user_id", userId).put("year", year).put("month", month)
+        val r = AuthApi.post("visit_actual_plans", body.toString(), token)
+        if (r.code !in 200..299) throw Exception("Could not create the month (HTTP ${r.code}).")
+        return actualPlanId(userId, year, month, token) ?: throw Exception("Could not create the month.")
+    }
+
+    suspend fun addActualEntry(planId: String, userId: String, date: String, type: String, comment: String, token: String) {
+        val body = JSONObject().put("plan_id", planId).put("user_id", userId).put("visit_date", date)
+            .put("entry_type", type).put("comment", if (comment.isEmpty()) JSONObject.NULL else comment)
+        val r = AuthApi.post("visit_actual_entries", body.toString(), token)
+        if (r.code !in 200..299) throw Exception("Not saved (HTTP ${r.code}).")
+    }
+
     suspend fun actualHolidays(year: Int, month: Int, token: String): HolidayBundle {
         val days = LinkedHashMap<String, HolDay>()
         val body = JSONObject().put("p_year", year).put("p_month", month).toString()
