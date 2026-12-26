@@ -177,6 +177,7 @@ fun ShellApp(
                     DrawerLinkSection("Apps by Our Team AEOs", drawerLinks.team) { scope.launch { drawer.close() }; ExternalLinks.open(drawerCtx, it) }
                     Divider(modifier = Modifier.padding(vertical = 8.dp))
                 }
+                if (user.isAdmin) ManageLinksButton { dash.load(user) }
                 NavigationDrawerItem(
                     label = { Text("Open the full web portal") },
                     icon = { Icon(Icons.Filled.Home, contentDescription = null) },

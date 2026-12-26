@@ -90,6 +90,7 @@ Native: read-only ☐   writes ☐   downloads ☐   uploads ☐   tested on pho
 ```
 
 ## 6. Change log (newest first)
+- 26 Dec 2026 — Admin **Manage Links and Apps** in the side menu: add (visible to everyone), edit name/URL, delete. Visibility scope stays on the web (manifest still `web`). Phone test pending.
 - 26 Dec 2026 — Visit Planner actual visits, part 4: **Other Duty** takes an optional EMIS code (database checks it). Phone test pending.
 - 26 Dec 2026 — Visit Planner actual visits, part 3: native **school visit** entry by EMIS and visit type (database trigger checks jurisdiction, holidays, duplicates). School pick lists, editing and Other Duty with a school stay on the web. Phone test pending.
 - 26 Dec 2026 — Visit Planner actual visits, part 2: native **Remove an actual entry** with confirmation. School visits and editing stay on the web. Build and phone test pending.
