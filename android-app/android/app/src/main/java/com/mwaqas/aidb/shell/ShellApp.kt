@@ -180,6 +180,7 @@ fun ShellApp(
                 if (user.isAdmin) {
                     ManageLinksButton { dash.load(user) }
                     ManageLinksButton(tools = true) { dash.load(user) }
+                    ManageCardsButton { dash.load(user) }
                 }
                 NavigationDrawerItem(
                     label = { Text("Open the full web portal") },
