@@ -126,6 +126,28 @@ class VisitsViewModel(app: Application) : AndroidViewModel(app) {
         showActual(true)
     }
 
+    suspend fun planRows(): List<Pair<String, String>> {
+        val id = _detail.value.month?.plannedId ?: return emptyList()
+        return VisitApi.planRows(id, repo.accessToken())
+    }
+
+    suspend fun addPlanVisit(day: Int, slot: Int, emis: String) {
+        val m = _detail.value.month ?: return
+        val id = m.plannedId ?: return
+        val days = java.util.GregorianCalendar(m.year, m.month - 1, 1).getActualMaximum(java.util.Calendar.DAY_OF_MONTH)
+        if (day !in 1..days) throw Exception("The date must be inside this month.")
+        val date = String.format(java.util.Locale.US, "%04d-%02d-%02d", m.year, m.month, day)
+        VisitApi.addPlanVisit(id, date, slot, emis, repo.accessToken())
+        openMonth(m)
+    }
+
+    suspend fun removePlanVisit(entryId: String) {
+        val m = _detail.value.month ?: return
+        val id = m.plannedId ?: return
+        VisitApi.removePlanVisit(id, entryId, repo.accessToken())
+        openMonth(m)
+    }
+
     fun showActual(actual: Boolean) {
         _detail.value = _detail.value.copy(showActual = actual)
         _export.value = ExportUi()

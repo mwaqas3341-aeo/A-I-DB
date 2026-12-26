@@ -300,6 +300,55 @@ object VisitApi {
         if (check.code !in 200..299 || JSONArray(check.body).length() > 0) throw Exception("Could not confirm the removal.")
     }
 
+    private suspend fun requireOpenPlan(planId: String, token: String) {
+        val r = AuthApi.get("visit_planners?select=status&id=eq.${DashboardApi.enc(planId)}", token)
+        val status = if (r.code in 200..299) JSONArray(r.body).optJSONObject(0)?.optString("status") else null
+        if (status == null) throw Exception("Could not read the plan.")
+        if (status == "finalized") throw Exception("This plan is finalized. Re-open it on the web to change visits.")
+    }
+
+    private suspend fun markEdited(planId: String, token: String) {
+        AuthApi.patch("visit_planners?id=eq.${DashboardApi.enc(planId)}", JSONObject().put("status", "edited").toString(), token)
+    }
+
+    suspend fun planRows(planId: String, token: String): List<Pair<String, String>> {
+        val r = AuthApi.get("visit_planner_entries?select=id,visit_date,slot,entry_type,school_name,emis_code&planner_id=eq.${DashboardApi.enc(planId)}&order=visit_date.asc,slot.asc&limit=1000", token)
+        if (r.code !in 200..299) throw Exception("HTTP ${r.code}")
+        val a = JSONArray(r.body)
+        return (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            val what = if (o.optString("entry_type") == "office") "Office work" else o.optString("school_name")
+            o.optString("id") to "${o.optString("visit_date")} ${if (o.optInt("slot") == 1) "Morning" else "Mid-Day"} — $what"
+        }
+    }
+
+    suspend fun addPlanVisit(planId: String, date: String, slot: Int, emis: String, token: String) {
+        requireOpenPlan(planId, token)
+        val pool = AuthApi.post("rpc/visit_planner_pool", JSONObject().put("p_emis", emis).toString(), token)
+        val school = if (pool.code in 200..299) JSONArray(pool.body).optJSONObject(0) else null
+        if (school == null) throw Exception("EMIS $emis was not found in your permitted schools.")
+        val body = JSONObject().put("planner_id", planId).put("visit_date", date).put("slot", slot)
+            .put("entry_type", "school").put("emis_code", emis)
+        for ((col, from) in listOf("school_name" to "school_name", "markaz" to "markaz_name", "tehsil" to "tehsil", "wing" to "wing")) {
+            body.put(col, if (school.isNull(from)) JSONObject.NULL else school.optString(from))
+        }
+        val r = AuthApi.post("visit_planner_entries", body.toString(), token)
+        if (r.code !in 200..299) {
+            val why = runCatching { JSONObject(r.body).getString("message") }.getOrDefault("Not saved (HTTP ${r.code}).")
+            throw Exception(if (why.contains("duplicate")) "That slot is taken, or the school is already on that date." else why)
+        }
+        markEdited(planId, token)
+    }
+
+    suspend fun removePlanVisit(planId: String, entryId: String, token: String) {
+        requireOpenPlan(planId, token)
+        val where = "visit_planner_entries?id=eq.${DashboardApi.enc(entryId)}"
+        val r = AuthApi.delete(where, token)
+        val check = AuthApi.get("$where&select=id", token)
+        if (r.code !in 200..299 || check.code !in 200..299 || JSONArray(check.body).length() > 0) throw Exception("Not removed.")
+        markEdited(planId, token)
+    }
+
     suspend fun actualHolidays(year: Int, month: Int, token: String): HolidayBundle {
         val days = LinkedHashMap<String, HolDay>()
         val body = JSONObject().put("p_year", year).put("p_month", month).toString()

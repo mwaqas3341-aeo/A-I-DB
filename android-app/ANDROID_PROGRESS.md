@@ -90,6 +90,7 @@ Native: read-only ☐   writes ☐   downloads ☐   uploads ☐   tested on pho
 ```
 
 ## 6. Change log (newest first)
+- 26 Dec 2026 — Visit Planner **Edit Tentative Plan**: add a school visit by day, slot and EMIS, or remove a visit; finalized plans are refused. Create/generate, holidays and finalize stay on the web (manifest still `web`).
 - 26 Dec 2026 — Admin **Manage School Categories** (General Lists, part 1): add and on/off. Rename, order, delete and staff designations stay on the web (manifest still `web`).
 - 26 Dec 2026 — Admin **Manage Dashboard Cards**: edit title, description, order, active. Add, delete, icon, colour, action and visibility scope stay on the web (manifest still `web`).
 - 26 Dec 2026 — Admin **Manage Portal Tools** (add visible to everyone, edit, delete). Decision: keep building; phone testing is one phase after building, listed under `testing` in `app-update/actions.json`.
