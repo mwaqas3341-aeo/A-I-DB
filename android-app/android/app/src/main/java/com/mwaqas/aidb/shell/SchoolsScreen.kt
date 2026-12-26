@@ -68,7 +68,8 @@ fun SchoolsScreen(user: UserProfile, vm: SchoolsViewModel, openWeb: (String?) ->
 
     if (showDetail) {
         BackHandler { showDetail = false }
-        DetailPage(detail.title, detail.loading, detail.error, detail.fields.map { it.label to it.value }) { showDetail = false }
+        DetailPage(detail.title, detail.loading, detail.error, detail.fields.map { it.label to it.value },
+            if (vm.canEditLocation() && detail.fields.isNotEmpty()) vm::saveLocation else null) { showDetail = false }
         return
     }
 
@@ -183,12 +184,14 @@ private fun SchoolCard(r: SchoolRow, onClick: () -> Unit) {
 }
 
 @Composable
-private fun DetailPage(title: String, loading: Boolean, error: String?, fields: List<Pair<String, String>>, onBack: () -> Unit) {
+private fun DetailPage(title: String, loading: Boolean, error: String?, fields: List<Pair<String, String>>,
+    save: (suspend (Map<String, String>) -> Unit)?, onBack: () -> Unit) {
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             TextButton(onClick = onBack) { Text("‹ Back to list") }
         }
         Text(title, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.padding(horizontal = 16.dp))
+        if (save != null && !loading) EditLocationButton(fields, save)
         Spacer(Modifier.height(8.dp))
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when {

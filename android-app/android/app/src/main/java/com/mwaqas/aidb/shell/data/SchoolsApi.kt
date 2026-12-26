@@ -149,6 +149,25 @@ object SchoolsApi {
             labelFixes[w] ?: (w.replaceFirstChar { it.uppercase() })
         }
 
+    /** Updates one public school, then re-reads it to confirm the row really changed. */
+    suspend fun updateLocation(kind: SchoolKind, id: String, changes: Map<String, String>, token: String) {
+        val body = org.json.JSONObject()
+        for ((k, v) in changes) body.put(k, if (k == "physical_address") v else v.toDouble())
+        val iso = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+        iso.timeZone = java.util.TimeZone.getTimeZone("UTC")
+        body.put("updated_at", iso.format(java.util.Date()))
+        val where = "${kind.idCol}=eq.${DashboardApi.enc(id)}"
+        val r = AuthApi.patch("${kind.table}?$where", body.toString(), token)
+        if (r.code !in 200..299) throw failure(r.code)
+        val check = AuthApi.get("${kind.table}?select=*&$where&limit=1", token)
+        val row = JSONArray(check.body).optJSONObject(0)
+        val saved = row != null && changes.all { (k, v) ->
+            if (k == "physical_address") row.optString(k).trim() == v
+            else Math.abs(row.optDouble(k) - v.toDouble()) < 0.0001
+        }
+        if (!saved) throw Exception("Not saved. You may not have permission for this school.")
+    }
+
     /** Fetches the whole row of one school and returns its non-empty fields in column order. */
     suspend fun detail(kind: SchoolKind, id: String, token: String): List<DetailField> {
         val r = AuthApi.get("${kind.table}?select=*&${kind.idCol}=eq.${DashboardApi.enc(id)}&limit=1", token)

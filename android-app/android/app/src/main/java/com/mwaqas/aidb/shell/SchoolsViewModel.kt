@@ -186,7 +186,19 @@ class SchoolsViewModel(app: Application) : AndroidViewModel(app) {
         _export.value = ExportUi()
     }
 
+    private var openRow: SchoolRow? = null
+
+    /** Location editing is offered for public (SED and Outsourced) schools only. */
+    fun canEditLocation() = _ui.value.kind == SchoolKind.SED || _ui.value.kind == SchoolKind.OUTSOURCED
+
+    suspend fun saveLocation(changes: Map<String, String>) {
+        val row = openRow ?: return
+        SchoolsApi.updateLocation(_ui.value.kind, row.id, changes, repo.accessToken())
+        openDetail(row)
+    }
+
     fun openDetail(row: SchoolRow) {
+        openRow = row
         _detail.value = SchoolDetailUi(title = row.name.ifBlank { row.id }, loading = true)
         viewModelScope.launch {
             try {
