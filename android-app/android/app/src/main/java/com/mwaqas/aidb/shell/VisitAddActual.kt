@@ -39,6 +39,10 @@ fun AddActualButton(save: suspend (Int, String, String, String, String) -> Unit)
                 }
                 OutlinedTextField(value = day, onValueChange = { day = it.filter(Char::isDigit).take(2) },
                     label = { Text("Day of month") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                if (type == "other_duty") {
+                    OutlinedTextField(value = emis, onValueChange = { emis = it.filter(Char::isDigit) },
+                        label = { Text("EMIS code (optional)") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                }
                 if (type == "school") {
                     OutlinedTextField(value = emis, onValueChange = { emis = it.filter(Char::isDigit) },
                         label = { Text("EMIS code of the school") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
@@ -63,7 +67,7 @@ fun AddActualButton(save: suspend (Int, String, String, String, String) -> Unit)
                     else -> scope.launch {
                         busy = true
                         try {
-                            save(d, type, comment.trim(), if (type == "school") emis else "", if (type == "school") visit else "")
+                            save(d, type, comment.trim(), if (type == "leave") "" else emis, if (type == "school") visit else "")
                             open = false
                         } catch (e: Exception) {
                             if (e is kotlinx.coroutines.CancellationException) throw e
