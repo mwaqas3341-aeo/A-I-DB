@@ -1,6 +1,8 @@
 package com.mwaqas.aidb.shell
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -10,34 +12,42 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
-/** First step of Enter Actual Visits: On Leave and Other Duty (without a school). */
+/** Enter Actual Visits: school visit by EMIS, On Leave, Other Duty. The database checks jurisdiction and duplicates. */
 @Composable
-fun AddActualButton(save: suspend (Int, Boolean, String) -> Unit) {
+fun AddActualButton(save: suspend (Int, String, String, String, String) -> Unit) {
     val scope = rememberCoroutineScope()
     var open by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var day by remember { mutableStateOf("") }
-    var leave by remember { mutableStateOf(true) }
+    var type by remember { mutableStateOf("school") }
+    var emis by remember { mutableStateOf("") }
+    var visit by remember { mutableStateOf("") }
     var comment by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
 
-    OutlinedButton(onClick = { day = ""; comment = ""; message = ""; open = true }, modifier = Modifier.padding(horizontal = 16.dp)) {
-        Text("Enter Actual Visits: Leave / Other Duty")
+    OutlinedButton(onClick = { day = ""; emis = ""; visit = ""; comment = ""; message = ""; open = true }, modifier = Modifier.padding(horizontal = 16.dp)) {
+        Text("Enter Actual Visits")
     }
     if (!open) return
     AlertDialog(
         onDismissRequest = { if (!busy) open = false },
         title = { Text("Enter Actual Visits") },
         text = {
-            Column {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(selected = leave, onClick = { leave = true }, label = { Text("On Leave") })
-                    FilterChip(selected = !leave, onClick = { leave = false }, label = { Text("Other Duty") })
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                listOf("school" to "School visit", "leave" to "On Leave", "other_duty" to "Other Duty").forEach { (k, v) ->
+                    FilterChip(selected = type == k, onClick = { type = k }, label = { Text(v) })
                 }
                 OutlinedTextField(value = day, onValueChange = { day = it.filter(Char::isDigit).take(2) },
                     label = { Text("Day of month") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                if (type == "school") {
+                    OutlinedTextField(value = emis, onValueChange = { emis = it.filter(Char::isDigit) },
+                        label = { Text("EMIS code of the school") }, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number))
+                    listOf("monitoring_assessment" to "Online Monitoring / Assessment", "follow_up" to "Follow Up").forEach { (k, v) ->
+                        FilterChip(selected = visit == k, onClick = { visit = k }, label = { Text(v) })
+                    }
+                }
                 OutlinedTextField(value = comment, onValueChange = { comment = it.take(500) },
-                    label = { Text(if (leave) "Details / comment (optional)" else "What was the duty? (required)") })
+                    label = { Text(if (type == "other_duty") "What was the duty? (required)" else "Details / comment (optional)") })
                 if (message.isNotEmpty()) Text(message, color = MaterialTheme.colorScheme.error)
             }
         },
@@ -47,11 +57,13 @@ fun AddActualButton(save: suspend (Int, Boolean, String) -> Unit) {
                 val d = day.toIntOrNull()
                 when {
                     d == null -> message = "Select a date."
-                    !leave && comment.isBlank() -> message = "Write a comment describing the other duty."
+                    type == "other_duty" && comment.isBlank() -> message = "Write a comment describing the other duty."
+                    type == "school" && emis.isEmpty() -> message = "Enter the EMIS code."
+                    type == "school" && visit.isEmpty() -> message = "Select the visit type."
                     else -> scope.launch {
                         busy = true
                         try {
-                            save(d, leave, comment.trim())
+                            save(d, type, comment.trim(), if (type == "school") emis else "", if (type == "school") visit else "")
                             open = false
                         } catch (e: Exception) {
                             if (e is kotlinx.coroutines.CancellationException) throw e

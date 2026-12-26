@@ -136,7 +136,7 @@ private fun MonthDetail(d: VisitDetailUi, exp: ExportUi, ctx: Context, vm: Visit
             FilterChip(selected = !d.showActual, onClick = { vm.showActual(false) }, enabled = d.hasPlanned, label = { Text("Planned") })
             FilterChip(selected = d.showActual, onClick = { vm.showActual(true) }, enabled = d.hasActual, label = { Text("Actual") })
         }
-        if (!d.loading) AddActualButton { day, leave, comment -> vm.addActual(userId, day, leave, comment) }
+        if (!d.loading) AddActualButton { day, type, comment, emis, visit -> vm.addActual(userId, day, type, comment, emis, visit) }
         if (!d.loading && d.showActual && d.hasActual) RemoveActualButton(vm::actualRows, vm::removeActual)
         Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(

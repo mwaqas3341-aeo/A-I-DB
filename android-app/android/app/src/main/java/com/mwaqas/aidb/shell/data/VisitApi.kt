@@ -267,11 +267,13 @@ object VisitApi {
         return actualPlanId(userId, year, month, token) ?: throw Exception("Could not create the month.")
     }
 
-    suspend fun addActualEntry(planId: String, userId: String, date: String, type: String, comment: String, token: String) {
+    suspend fun addActualEntry(planId: String, userId: String, date: String, type: String, comment: String, emis: String, visitType: String, token: String) {
         val body = JSONObject().put("plan_id", planId).put("user_id", userId).put("visit_date", date)
             .put("entry_type", type).put("comment", if (comment.isEmpty()) JSONObject.NULL else comment)
+        if (emis.isNotEmpty()) body.put("emis_code", emis)
+        if (visitType.isNotEmpty()) body.put("visit_type", visitType)
         val r = AuthApi.post("visit_actual_entries", body.toString(), token)
-        if (r.code !in 200..299) throw Exception("Not saved (HTTP ${r.code}).")
+        if (r.code !in 200..299) throw Exception(runCatching { JSONObject(r.body).getString("message") }.getOrDefault("Not saved (HTTP ${r.code})."))
     }
 
     suspend fun actualRows(planId: String, token: String): List<Pair<String, String>> {

@@ -91,8 +91,8 @@ class VisitsViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** Adds a Leave or Other Duty entry to the open month, with the web's date checks. */
-    suspend fun addActual(userId: String, day: Int, leave: Boolean, comment: String) {
+    /** Adds an actual-visit entry to the open month, with the web's date checks. */
+    suspend fun addActual(userId: String, day: Int, type: String, comment: String, emis: String, visitType: String) {
         val m = _detail.value.month ?: return
         val token = repo.accessToken()
         val date = String.format(java.util.Locale.US, "%04d-%02d-%02d", m.year, m.month, day)
@@ -105,11 +105,11 @@ class VisitsViewModel(app: Application) : AndroidViewModel(app) {
         if (planId != null) {
             val same = VisitApi.actualEntries(planId, token).filter { it.date == date }
             if (same.any { it.type == "leave" }) throw Exception("$date is marked On Leave. Remove that entry first.")
-            if (leave && same.isNotEmpty()) throw Exception("$date already has entries. Remove them first to mark the day as leave.")
+            if (type == "leave" && same.isNotEmpty()) throw Exception("$date already has entries. Remove them first to mark the day as leave.")
         } else {
             planId = VisitApi.createActualPlan(userId, m.year, m.month, token)
         }
-        VisitApi.addActualEntry(planId, userId, date, if (leave) "leave" else "other_duty", comment, token)
+        VisitApi.addActualEntry(planId, userId, date, type, comment, emis, visitType, token)
         openMonth(m.copy(actualId = planId))
         showActual(true)
     }
