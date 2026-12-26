@@ -114,6 +114,18 @@ class VisitsViewModel(app: Application) : AndroidViewModel(app) {
         showActual(true)
     }
 
+    suspend fun actualRows(): List<Pair<String, String>> {
+        val id = _detail.value.month?.actualId ?: return emptyList()
+        return VisitApi.actualRows(id, repo.accessToken())
+    }
+
+    suspend fun removeActual(entryId: String) {
+        val m = _detail.value.month ?: return
+        VisitApi.removeActualEntry(entryId, repo.accessToken())
+        openMonth(m)
+        showActual(true)
+    }
+
     fun showActual(actual: Boolean) {
         _detail.value = _detail.value.copy(showActual = actual)
         _export.value = ExportUi()

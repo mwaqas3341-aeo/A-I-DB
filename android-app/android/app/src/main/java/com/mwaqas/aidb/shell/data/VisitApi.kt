@@ -274,6 +274,30 @@ object VisitApi {
         if (r.code !in 200..299) throw Exception("Not saved (HTTP ${r.code}).")
     }
 
+    suspend fun actualRows(planId: String, token: String): List<Pair<String, String>> {
+        val r = AuthApi.get("visit_actual_entries?select=id,visit_date,entry_type,school_name,emis_code,comment&plan_id=eq.${DashboardApi.enc(planId)}&order=visit_date.asc,created_at.asc&limit=1000", token)
+        if (r.code !in 200..299) throw Exception("HTTP ${r.code}")
+        val a = JSONArray(r.body)
+        return (0 until a.length()).map { i ->
+            val o = a.getJSONObject(i)
+            fun t(k: String) = if (o.isNull(k)) "" else o.optString(k)
+            val what = when (t("entry_type")) {
+                "leave" -> "On Leave"
+                "other_duty" -> "Other Duty"
+                else -> t("school_name").ifEmpty { t("emis_code") }
+            }
+            t("id") to listOf(t("visit_date"), what, t("comment")).filter { it.isNotEmpty() }.joinToString(" — ")
+        }
+    }
+
+    suspend fun removeActualEntry(entryId: String, token: String) {
+        val where = "visit_actual_entries?id=eq.${DashboardApi.enc(entryId)}"
+        val r = AuthApi.delete(where, token)
+        if (r.code !in 200..299) throw Exception("Not removed (HTTP ${r.code}).")
+        val check = AuthApi.get("$where&select=id", token)
+        if (check.code !in 200..299 || JSONArray(check.body).length() > 0) throw Exception("Could not confirm the removal.")
+    }
+
     suspend fun actualHolidays(year: Int, month: Int, token: String): HolidayBundle {
         val days = LinkedHashMap<String, HolDay>()
         val body = JSONObject().put("p_year", year).put("p_month", month).toString()
