@@ -181,6 +181,7 @@ fun ShellApp(
                     ManageLinksButton { dash.load(user) }
                     ManageLinksButton(tools = true) { dash.load(user) }
                     ManageCardsButton { dash.load(user) }
+                    ManageCategoriesButton()
                 }
                 NavigationDrawerItem(
                     label = { Text("Open the full web portal") },
