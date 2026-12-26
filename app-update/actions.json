@@ -2,6 +2,19 @@
   "schemaVersion": 1,
   "updatedAt": "2026-12-25",
   "_readme": "Actions manifest. kind=native: coded in the app (id must be listed in NativeActions.kt). kind=web: not in the app yet - the app shows it as 'Open on web' automatically. kind=form: described here (fields + database call) and run by the app with no new build. See android-app/ACTIONS_MANIFEST.md. Validate with: node tools/validate-actions.mjs",
+  "testing": {
+    "phase": "after all building is complete",
+    "status": "not started",
+    "checks": [
+      "Awaiting Posting Excel and Print",
+      "Staff import template and import file check (compare counts with web)",
+      "Public school edit: address, latitude, longitude",
+      "Actual visits: school, leave, other duty, remove",
+      "Admin: links and apps add/edit/delete",
+      "Admin: portal tools add/edit/delete",
+      "Earlier native items still listed as awaiting phone test in ANDROID_PROGRESS.md"
+    ]
+  },
   "modules": [
     {
       "id": "hr",

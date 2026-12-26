@@ -26,7 +26,9 @@ private val TYPES = listOf(
 
 /** Admin only. New entries are visible to everyone; editing keeps the existing visibility and category. */
 @Composable
-fun ManageLinksButton(onChanged: () -> Unit) {
+fun ManageLinksButton(tools: Boolean = false, onChanged: () -> Unit) {
+    val table = if (tools) "tools" else "links_apps"
+    val title = if (tools) "Portal Tools" else "Links and Apps"
     val app = LocalContext.current.applicationContext as Application
     val scope = rememberCoroutineScope()
     var rows by remember { mutableStateOf<List<LinkRow>?>(null) }
@@ -53,19 +55,19 @@ fun ManageLinksButton(onChanged: () -> Unit) {
     }
 
     suspend fun load(token: String) {
-        val r = AuthApi.get("links_apps?select=*&limit=1000", token)
+        val r = AuthApi.get("$table?select=*&limit=1000", token)
         if (r.code !in 200..299) throw Exception("HTTP ${r.code}")
         val a = JSONArray(r.body)
         rows = (0 until a.length()).flatMap { i ->
             val o = a.getJSONObject(i)
             fun t(k: String) = if (o.isNull(k)) "" else o.optString(k)
-            listOf("link", "app").filter { t("${it}_name").isNotEmpty() }
+            (if (tools) listOf("tool") else listOf("link", "app")).filter { t("${it}_name").isNotEmpty() }
                 .map { LinkRow(t("id"), it, t("${it}_name"), t("${it}_url")) }
         }
     }
 
     TextButton(onClick = { rows = emptyList(); edit = null; remove = null; work { load(it) } }, modifier = Modifier.padding(horizontal = 12.dp)) {
-        Text("Manage Links and Apps")
+        Text("Manage $title")
     }
     val list = rows ?: return
     val editing = edit
@@ -73,14 +75,14 @@ fun ManageLinksButton(onChanged: () -> Unit) {
 
     AlertDialog(
         onDismissRequest = { if (!busy) rows = null },
-        title = { Text("Links and Apps") },
+        title = { Text(title) },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 if (removing != null) {
                     Text("Delete “${removing.name}”?")
                 } else if (editing != null) {
                     if (editing.id.isEmpty()) {
-                        TYPES.forEach { (k, v) -> FilterChip(selected = type == k, onClick = { type = k }, label = { Text(v) }) }
+                        if (!tools) TYPES.forEach { (k, v) -> FilterChip(selected = type == k, onClick = { type = k }, label = { Text(v) }) }
                         Text("Visible to everyone. For limited visibility, add it on the web.")
                     }
                     OutlinedTextField(value = name, onValueChange = { name = it }, label = { Text("Name") })
@@ -107,7 +109,7 @@ fun ManageLinksButton(onChanged: () -> Unit) {
         confirmButton = {
             if (removing != null) TextButton(enabled = !busy, onClick = {
                 work { token ->
-                    val where = "links_apps?id=eq.${removing.id}"
+                    val where = "$table?id=eq.${removing.id}"
                     val r = AuthApi.delete(where, token)
                     val check = AuthApi.get("$where&select=id", token)
                     if (r.code !in 200..299 || check.code !in 200..299 || JSONArray(check.body).length() > 0) throw Exception("Not deleted.")
@@ -123,12 +125,13 @@ fun ManageLinksButton(onChanged: () -> Unit) {
                     message = "Enter a name and a URL starting with http:// or https://"
                 } else work { token ->
                     val link = if (editing.id.isEmpty()) type == "Important Link" else editing.kind == "link"
-                    val prefix = if (link) "link" else "app"
+                    val prefix = if (tools) "tool" else if (link) "link" else "app"
                     val body = JSONObject().put("${prefix}_name", n).put("${prefix}_url", u)
                     val r = if (editing.id.isEmpty()) {
-                        body.put(if (link) "link_category" else "app_category", type).put("visibility_scope_type", "All")
-                        AuthApi.post("links_apps", body.toString(), token)
-                    } else AuthApi.patch("links_apps?id=eq.${editing.id}", body.toString(), token)
+                        if (!tools) body.put(if (link) "link_category" else "app_category", type)
+                        body.put("visibility_scope_type", "All")
+                        AuthApi.post(table, body.toString(), token)
+                    } else AuthApi.patch("$table?id=eq.${editing.id}", body.toString(), token)
                     if (r.code !in 200..299) throw Exception("Not saved (HTTP ${r.code}).")
                     load(token)
                     if (rows?.none { it.name == n && it.url == u } != false) throw Exception("Could not confirm the save.")
