@@ -1908,6 +1908,11 @@
     <button class="btn-import-data" onclick="openSchoolImportModal('private')">
       <i class="bi bi-cloud-arrow-up-fill"></i> Import Previous Data
     </button>
+    <!-- PEPRIS fetch: admins only. Hidden by js/pepris-sync.js unless
+         currentUser.role is admin — not merely disabled. -->
+    <button class="btn-import-data" id="btnPeprisSync" onclick="peprisSyncOpen()" style="color:#7c3aed;border-color:#7c3aed">
+      <i class="bi bi-cloud-download-fill"></i> Fetch from PEPRIS
+    </button>
     <label class="row-edit-toggle" style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:.82rem;font-weight:600;color:var(--t2);margin:0 4px">
       <input type="checkbox" id="privRowEditToggle" onchange="togglePrivRowEditMode()">
       <i class="bi bi-table"></i> Enable Row Editing
@@ -1974,6 +1979,82 @@
       <div class="modal-ftr">
         <button class="btn-cancel" data-bs-dismiss="modal">Cancel</button>
         <button class="btn-save" onclick="proceedWithNewSchool()">Proceed as New School</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- PEPRIS FETCH MODAL (admin only) -->
+<div class="modal fade" id="peprisSyncModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-hdr">
+        <div class="modal-hdr-icon"><i class="bi bi-cloud-download-fill"></i></div>
+        <div style="flex:1"><div class="modal-hdr-title">Fetch from PEPRIS</div></div>
+        <button class="btn-mclose" data-bs-dismiss="modal"><i class="bi bi-x-lg"></i></button>
+      </div>
+      <div class="modal-bdy">
+
+        <div id="ps_resume" style="display:none;font-size:.76rem;background:#f5f3ff;border:1px solid #ddd6fe;
+             color:#5b21b6;padding:8px 10px;border-radius:6px;margin-bottom:12px"></div>
+
+        <!-- STEP 1 — area + data source -->
+        <div id="ps_form">
+          <p style="font-size:.8rem;color:var(--t2);margin-bottom:12px">
+            Fetch the registered private schools for one area, match the names against
+            this portal, then finalize school by school. <b>Nothing is saved until you
+            finalize</b>, and stored District / Tehsil / Markaz values are never changed.
+          </p>
+          <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:12px">
+            <label style="flex:1;min-width:170px;font-size:.78rem">District <span style="color:var(--bad)">*</span>
+              <select id="ps_district" style="width:100%;height:38px;margin-top:4px;padding:0 8px;
+                      border:1px solid var(--b0);border-radius:6px"></select>
+            </label>
+            <label style="flex:1;min-width:170px;font-size:.78rem">Tehsil <span style="color:var(--bad)">*</span>
+              <select id="ps_tehsil" style="width:100%;height:38px;margin-top:4px;padding:0 8px;
+                      border:1px solid var(--b0);border-radius:6px"></select>
+            </label>
+          </div>
+          <div id="ps_jurNote" style="font-size:.72rem;color:var(--t3);margin-bottom:12px"></div>
+
+          <div style="font-size:.78rem;margin-bottom:6px"><b>1.</b> Open the public PEPRIS list
+            <code style="font-size:.72rem">pepris.pesrp.edu.pk/parent_corner</code>, choose the same District and Tehsil,
+            then either paste the table here or upload the file you saved from it.</div>
+          <textarea id="ps_paste" rows="6" placeholder="School name&#9;Registration Number&#9;School Level&#9;…&#10;paste the rows here"
+            style="width:100%;font-size:.74rem;font-family:monospace;border:1px solid var(--b0);border-radius:6px;padding:8px"></textarea>
+          <input type="file" id="ps_file" accept=".csv,.txt,.xls,.xlsx" style="font-size:.76rem;margin-top:6px">
+        </div>
+
+        <!-- STEP 2 — progress -->
+        <div id="ps_progress" style="display:none;text-align:center;padding:26px 10px">
+          <div class="spinner-border" role="status"></div>
+          <div id="ps_progressMsg" style="margin-top:12px;font-size:.82rem;color:var(--t2)">Working…</div>
+        </div>
+
+        <!-- STEP 3 — review -->
+        <div id="ps_results" style="display:none">
+          <div id="ps_counts" style="font-size:.76rem;color:var(--t2);margin-bottom:10px"></div>
+          <div style="font-size:.7rem;color:var(--t3);margin-bottom:10px;background:var(--s1,#fafafa);
+               border:1px solid var(--b0);border-radius:6px;padding:7px 9px">
+            <i class="bi bi-info-circle"></i> “Similar name” rows are only ever matched inside the same district and
+            tehsil, and always wait for you. A matching registration number is shown as information only — it is
+            never treated as a match on its own. Finalize fills the PEPRIS number and name, plus level / gender /
+            expiry where the portal has none.
+          </div>
+          <div id="ps_list" style="max-height:46vh;overflow-y:auto"></div>
+        </div>
+      </div>
+      <div class="modal-ftr" style="display:flex;gap:8px;flex-wrap:wrap">
+        <button class="btn-cancel" data-bs-dismiss="modal">Close</button>
+        <button class="btn-export-tbl" id="ps_exportBtn" onclick="peprisExportRun()" style="display:none">
+          <i class="bi bi-file-earmark-excel"></i> Backup this run
+        </button>
+        <button class="btn-save" id="ps_finishBtn" onclick="peprisFinishRun()" style="display:none">
+          <i class="bi bi-check2-all"></i> Finish run
+        </button>
+        <button class="btn-save" id="ps_startBtn" onclick="peprisStartFromForm()" disabled>
+          <i class="bi bi-play-fill"></i> Start fetching
+        </button>
       </div>
     </div>
   </div>
@@ -3849,6 +3930,7 @@
   <script src="js/import-sync.js"></script>
   <script src="js/data-normalization.js"></script>
   <script src="js/schools-import.js"></script>
+  <script src="js/pepris-sync.js"></script>
   <script src="js/hr-staff-import.js"></script>
   <script src="js/user-import.js"></script>
   <!-- ── App shell JS (runs last) ── -->
