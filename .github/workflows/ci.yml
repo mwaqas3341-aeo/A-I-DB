@@ -35,6 +35,9 @@ jobs:
       - name: Check google.script.run action contract
         run: node tools/check-action-contract.mjs
 
+      - name: Check every getElementById() target exists
+        run: node tools/check-dom-ids.mjs
+
       - name: Test HTML-escaping helpers
         run: node tools/test-escaping.mjs
 

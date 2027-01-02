@@ -1905,8 +1905,10 @@
       <i class="bi bi-cloud-arrow-up-fill"></i> Import Previous Data
     </button>
     <!-- PEPRIS fetch: admins only. Hidden by js/pepris-sync.js unless
-         currentUser.role is admin — not merely disabled. -->
-    <button class="btn-import-data" id="btnPeprisSync" onclick="peprisSyncOpen()" style="color:#7c3aed;border-color:#7c3aed">
+         currentUser.role is admin — not merely disabled. Deliberately carries no
+         inline colour override: it is the same .btn-import-data as the button
+         beside it, so it reads as part of the toolbar rather than an addition. -->
+    <button class="btn-import-data" id="btnPeprisSync" onclick="peprisSyncOpen()">
       <i class="bi bi-cloud-download-fill"></i> Fetch from PEPRIS
     </button>
     <label class="row-edit-toggle" style="display:flex;align-items:center;gap:6px;cursor:pointer;font-size:.82rem;font-weight:600;color:var(--t2);margin:0 4px">

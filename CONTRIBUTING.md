@@ -22,8 +22,16 @@ npm test          # runs everything below
 npm run validate:actions   # app-update/actions.json ↔ NativeActions.kt agreement
 npm run check:syntax        # node --check every web JS file
 npm run check:actions       # every google.script.run.<action>() has an apiCall() case
+npm run check:ids           # every getElementById() target exists in the markup
 npm run test:escaping       # escHtml()/jsAttr() regression tests
 ```
+
+`check:ids` exists because `node --check` only proves the code *parses*. A lookup
+for an id that no element carries parses fine and throws at runtime as
+`Cannot read properties of null (reading 'style')` — the PEPRIS popup failed this
+way, showing an error toast and never opening. Pre-existing misses are recorded in
+`tools/dom-ids-baseline.json`; add to that file only when you have *fixed* one
+(delete its line), never to make a failing check pass.
 
 ## The API action contract (important)
 
