@@ -64,6 +64,19 @@ const _psSame = (a, b) => { const x = _psKey(a), y = _psKey(b); return !!x && !!
 // become a hole if one of them ever turns into a text id.
 const _psAttr = v => (window.jsAttr ? window.jsAttr(v) : String(v == null ? '' : v));
 
+// Build stamp, shown in the popup header. The admin works on a phone with no
+// console, and the service worker can hand back an older cached shell — so when
+// a report says "it still errors", the header tells us which build is actually
+// running. Bump this with any change to this file.
+const PEPRIS_BUILD = '2027-01-02.2';
+
+// Every element lookup in the open path goes through here: a missing id returns
+// null and is remembered, instead of throwing "Cannot read properties of null
+// (reading 'style')" and closing the popup on the admin's phone.
+const _psMissing = [];
+const _psEl = id => { const el = document.getElementById(id); if (!el) _psMissing.push(id); return el; };
+const _psVis = (id, on) => { const el = _psEl(id); if (el) el.style.display = on ? '' : 'none'; return el; };
+
 function _psParseDate(v) {
   const s = _psNorm(v); if (!s) return null;
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
@@ -97,17 +110,33 @@ const PS_FUZZY_MIN = 0.60;
 // ── 1. open / resume ───────────────────────────────────────────────────────
 async function peprisSyncOpen() {
   if (!_psIsAdmin()) { showToast('Only an Admin can run a PEPRIS fetch.', false); return; }
-  _psModal = bootstrap.Modal.getOrCreateInstance(document.getElementById('peprisSyncModal'));
-  _psRun = null; _psRows = []; _psMatches = new Map();
-  // There is no #ps_step element — an earlier version reset it here, which threw
-  // "Cannot read properties of null (reading 'style')" on every tap and left the
-  // popup closed. _psStep('form') below already shows the form and hides results.
-  _psFillJurisdictionSelects();
-  _psStep('form');
-  _psModal.show();
+  _psMissing.length = 0;
+  // Nothing below may throw. An uncaught error here looked like
+  // "Unexpected error: Cannot read properties of null (reading 'style')" with the
+  // popup never appearing — on a phone that is indistinguishable from "the button
+  // does nothing". Fail visibly and specifically instead.
+  try {
+    const modalEl = _psEl('peprisSyncModal');
+    if (!modalEl) throw new Error('popup markup (#peprisSyncModal) is not in this build');
+    _psModal = bootstrap.Modal.getOrCreateInstance(modalEl);
+    _psRun = null; _psRows = []; _psMatches = new Map();
+    _psFillJurisdictionSelects();
+    _psStep('form');
+    const b = _psEl('ps_build'); if (b) b.textContent = 'build ' + PEPRIS_BUILD;
+    _psModal.show();
+  } catch (e) {
+    showToast('PEPRIS popup could not open: ' + (e && e.message ? e.message : e), false);
+    return;
+  }
+  if (_psMissing.length) {
+    showToast('PEPRIS popup is missing elements from an older cached copy: #'
+      + _psMissing.join(', #') + '. Refresh the page.', false);
+  }
   // Offer to resume the newest unfinished run for this admin's last district/tehsil.
-  const open = await _psFindResumable();
-  if (open) _psOfferResume(open);
+  try {
+    const open = await _psFindResumable();
+    if (open) _psOfferResume(open);
+  } catch (e) { /* resume is optional — the popup already works without it */ }
 }
 
 async function _psFindResumable() {
@@ -118,7 +147,8 @@ async function _psFindResumable() {
 }
 
 function _psOfferResume(run) {
-  const box = document.getElementById('ps_resume');
+  const box = _psEl('ps_resume');
+  if (!box) return;
   const left = (run.rows_matched || 0) + (run.rows_unmatched || 0) - (run.rows_finalized || 0) - (run.rows_skipped || 0);
   box.style.display = '';
   box.innerHTML = `<i class="bi bi-arrow-repeat"></i> An unfinished run exists for
@@ -145,34 +175,38 @@ function _psFillJurisdictionSelects() {
   // already uses — an officer only ever sees their own district/tehsil here.
   const pool = (typeof privSchoolHierarchy !== 'undefined' && privSchoolHierarchy) ? privSchoolHierarchy : [];
   const dists = [...new Set(pool.map(s => s.d).filter(Boolean))].sort();
-  const dEl = document.getElementById('ps_district');
+  const dEl = _psEl('ps_district');
+  if (!dEl) return;
   dEl.innerHTML = '<option value="">Select district *</option>' +
     dists.map(d => `<option>${escHtml(d)}</option>`).join('');
-  document.getElementById('ps_tehsil').innerHTML = '<option value="">Select tehsil *</option>';
+  const tEl0 = _psEl('ps_tehsil');
+  if (tEl0) tEl0.innerHTML = '<option value="">Select tehsil *</option>';
   dEl.onchange = () => {
     const d = dEl.value;
     const ts = [...new Set(pool.filter(s => !d || s.d === d).map(s => s.t).filter(Boolean))].sort();
-    const tEl = document.getElementById('ps_tehsil');
+    const tEl = tEl0;
+    if (!tEl) return;
     tEl.innerHTML = '<option value="">Select tehsil *</option>' + ts.map(t => `<option>${escHtml(t)}</option>`).join('');
-    document.getElementById('ps_startBtn').disabled = !(d && tEl.value);
-    if (ts.length === 1) { tEl.value = ts[0]; dEl.onchange && (document.getElementById('ps_startBtn').disabled = false); }
+    const sb1 = _psEl('ps_startBtn'); if (sb1) sb1.disabled = !(d && tEl.value);
+    if (ts.length === 1) { tEl.value = ts[0]; if (sb1) sb1.disabled = !d; }
   };
-  document.getElementById('ps_tehsil').onchange = () => {
-    document.getElementById('ps_startBtn').disabled = !(dEl.value && document.getElementById('ps_tehsil').value);
+  if (tEl0) tEl0.onchange = () => {
+    const sb2 = _psEl('ps_startBtn');
+    if (sb2) sb2.disabled = !(dEl.value && tEl0.value);
   };
-  const note = document.getElementById('ps_jurNote');
+  const note = _psEl('ps_jurNote');
+  if (!note) return;
   if (!pool.length) note.innerHTML = '<i class="bi bi-exclamation-triangle"></i> No jurisdiction rows available yet — open the Private Schools list once first.';
   else note.textContent = `Showing the ${dists.length} district(s) your account has access to.`;
 }
 
 function _psStep(which) {
-  document.getElementById('ps_form').style.display     = (which === 'form') ? '' : 'none';
-  document.getElementById('ps_progress').style.display = (which === 'progress') ? '' : 'none';
-  document.getElementById('ps_results').style.display  = (which === 'results') ? '' : 'none';
-  const show = (id, on) => { const el = document.getElementById(id); if (el) el.style.display = on ? '' : 'none'; };
-  show('ps_startBtn', which === 'form');
-  show('ps_exportBtn', which === 'results');
-  show('ps_finishBtn', which === 'results');
+  _psVis('ps_form',     which === 'form');
+  _psVis('ps_progress', which === 'progress');
+  _psVis('ps_results',  which === 'results');
+  _psVis('ps_startBtn',  which === 'form');
+  _psVis('ps_exportBtn', which === 'results');
+  _psVis('ps_finishBtn', which === 'results');
 }
 
 // Chosen source: the portal fetcher when it is deployed, otherwise the pasted /
@@ -210,8 +244,10 @@ function _psReadFile(f) {
 // ── 3. fetch, then match ───────────────────────────────────────────────────
 async function peprisSyncStart(mode) {
   if (_psBusy) return;
-  const district = document.getElementById('ps_district').value;
-  const tehsil = document.getElementById('ps_tehsil').value;
+  const _dEl = _psEl('ps_district');
+  const district = _dEl ? _dEl.value : '';
+  const _tEl = _psEl('ps_tehsil');
+  const tehsil = _tEl ? _tEl.value : '';
   // Both compulsory — a province-wide pull would be slow, rude to the source,
   // and impossible to review meaningfully.
   if (!district || !tehsil) { showToast('District and Tehsil are both required.', false); return; }
@@ -291,8 +327,10 @@ async function _psFetchPortal(district, tehsil) {
 // request shape returned. This is how PEPRIS gets diagnosed from a phone.
 async function peprisDiagnose() {
   if (_psBusy) return;
-  const district = document.getElementById('ps_district').value;
-  const tehsil = document.getElementById('ps_tehsil').value;
+  const _dEl = _psEl('ps_district');
+  const district = _dEl ? _dEl.value : '';
+  const _tEl = _psEl('ps_tehsil');
+  const tehsil = _tEl ? _tEl.value : '';
   if (!district || !tehsil) { showToast('Pick District and Tehsil first — the probe needs both.', false); return; }
   _psBusy = true;
   _psShowProbe('Checking PEPRIS from the server…');
