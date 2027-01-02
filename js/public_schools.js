@@ -65,11 +65,11 @@ const PUB_EDITABLE_FIELDS = [
   { header: 'Bank Name', col: 'bank_name',                                                                                                                   id: 'pub_Bank' },
   { header: 'Address', col: 'bank_address',                                                                                                                     id: 'pub_BankAddr' },
   { header: 'Branch Code', col: 'branch_code',                                                                                                                 id: 'pub_Branch' },
-  { header: 'IBAN NO.', col: 'iban_no',                                                                                                                    id: 'pub_IBAN' },
+  { header: 'IBAN NO.', col: 'iban_no',                                                                                                                    id: 'pub_IBAN', oninput: 'formatPubIbanField(this)' },
   { header: 'Does School Have FTF Account', col: 'has_ftf_account', hint: 'Does School Have FTF Account? (Yes/No)',                                        id: 'pub_FTFAvail',    type: 'select',  options: ['Yes', 'No'], onchange: 'handlePubFTF()' },
   { header: 'FTF Bank Name', col: 'ftf_bank_name',                  hint: 'FTF Bank Name — only applies if FTF Account is Yes',                              id: 'pub_FTFBank',     hidden: true },
   { header: 'FTF Bank Branch', col: 'ftf_bank_branch',                hint: 'FTF Bank Branch — only applies if FTF Account is Yes',                            id: 'pub_FTFBranch',   hidden: true },
-  { header: 'FTF IBAN No. / Account No.', col: 'ftf_iban_account_no',    hint: 'FTF IBAN No. / Account No. — only applies if FTF Account is Yes',                  id: 'pub_FTFIban',     hidden: true },
+  { header: 'FTF IBAN No. / Account No.', col: 'ftf_iban_account_no',    hint: 'FTF IBAN No. / Account No. — only applies if FTF Account is Yes',                  id: 'pub_FTFIban',     hidden: true, oninput: 'formatPubIbanField(this)' },
   { header: 'Fard Malikiat Pictures', col: 'fard_malikiat_pics', id: 'pub_fard_malikiat_pic', photo: true, wide: true, maxPhotos: 6 },
   { header: 'Status', col: 'status',              hint: 'Status (Active/Out Sourced)',                                                                    id: 'pub_Status',      type: 'select',  options: ['Active', 'Out Sourced'] }
 ];
@@ -91,7 +91,91 @@ window.addEventListener('DOMContentLoaded', () => {
     pubCurrentPage = 1;
     applyPubFilters();
   });
+  // Edit-form modal: popping its history entry (Back / Save / Cancel)
+  // must always release the pushed {modal} state — see formModalOpened in
+  // js/index.js.
+  document.getElementById('publicSchoolModal').addEventListener('hidden.bs.modal', function () {
+    if (typeof formModalClosedViaUi === 'function') formModalClosedViaUi();
+  });
+  // Field errors clear themselves as soon as the user edits the field.
+  document.getElementById('publicSchoolModal').addEventListener('input', function (e) {
+    const wrap = e.target.closest('.ff.ff-invalid');
+    if (wrap) {
+      wrap.classList.remove('ff-invalid');
+      const err = wrap.querySelector('.field-error');
+      if (err) err.textContent = '';
+    }
+  });
 });
+
+// ══════════════════════════════════════════════════════════════════════
+//  FILTER STATE MEMORY + AUTO-APPLY
+//  Filters used to be wiped on every module (re)open — including after
+//  every save — forcing users to filter and click "Filter Data" all over
+//  again. Now the last selection/page/scroll is remembered per sheet and
+//  restored + auto-applied on re-open, and filter changes apply
+//  automatically (debounced; filtering is fully client-side so it is
+//  instant). The "Filter Data" button still works exactly as before.
+// ══════════════════════════════════════════════════════════════════════
+const PUB_FILTER_IDS   = ['pubFltDistrict', 'pubFltWing', 'pubFltTehsil', 'pubFltMarkaz', 'pubFltEmis', 'pubSearchInput'];
+let   _pubAutoWireDone   = false;
+let   _pubAutoApplyTimer = null;
+
+function _pubCaptureFilterState() {
+  const values = {};
+  let hasAny = false;
+  PUB_FILTER_IDS.forEach(id => {
+    const el = document.getElementById(id);
+    const v  = el ? el.value : '';
+    values[id] = v;
+    if (v) hasAny = true;
+  });
+  return { sheet: currentPubSheet, values, hasAny, page: pubCurrentPage, scrollY: window.scrollY || 0 };
+}
+
+function _pubRestoreFilterState(saved) {
+  if (!saved || saved.sheet !== currentPubSheet || !saved.hasAny) return false;
+  PUB_FILTER_IDS.forEach(id => {
+    const el = document.getElementById(id);
+    if (el && saved.values[id]) el.value = saved.values[id];
+  });
+  return true;
+}
+
+function _pubWireAutoApply() {
+  if (_pubAutoWireDone) return;
+  _pubAutoWireDone = true;
+  const debounced = () => {
+    clearTimeout(_pubAutoApplyTimer);
+    _pubAutoApplyTimer = setTimeout(() => { if (pubDataLoaded) applyPubFilters(); }, 250);
+  };
+  ['pubFltDistrict', 'pubFltWing', 'pubFltTehsil', 'pubFltMarkaz', 'pubFltEmis'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('change', debounced);
+  });
+  const search = document.getElementById('pubSearchInput');
+  if (search) search.addEventListener('input', debounced);
+}
+
+// Patch the just-saved row into the in-memory dataset and re-render with
+// the user's filters untouched (used by inline Row-Editing saves — the
+// old code re-opened the whole module, wiping every filter).
+function _pubApplySavedRowLocally(dataObj) {
+  const keyHeader = pubHeaders[0];
+  const keyVal = keyHeader ? String(dataObj[keyHeader] !== undefined ? dataObj[keyHeader] : '').trim() : '';
+  if (!pubDataLoaded || !keyHeader || !keyVal) { openPublicModule(currentPubSheet); return; }
+  const patch = Object.assign({}, dataObj);
+  delete patch._isNew;
+  const idx = pubData.findIndex(r => String(r[keyHeader]) === keyVal);
+  if (idx === -1) {
+    const blank = {};
+    pubHeaders.forEach(h => { blank[h] = ''; });
+    pubData.push(Object.assign(blank, patch));
+  } else {
+    pubData[idx] = Object.assign({}, pubData[idx], patch);
+  }
+  applyPubFilters();
+}
 
 // ══════════════════════════════════════════════════════════════════════
 //  OPEN MODULE
@@ -99,6 +183,9 @@ window.addEventListener('DOMContentLoaded', () => {
 //             'Out Sourced School' → Outsourced schools
 // ══════════════════════════════════════════════════════════════════════
 function openPublicModule(sheetName) {
+  // Remember what the user had filtered BEFORE this open (the filter
+  // inputs are cleared below) so it can be restored once data arrives.
+  const prevUiState = _pubCaptureFilterState();
   currentPubSheet   = sheetName;
   pubDataLoaded     = false;
   pubData           = [];
@@ -162,10 +249,19 @@ function openPublicModule(sheetName) {
           }
 
           buildPublicForm();
+          _pubWireAutoApply();
 
-          _pubShowEmptyState('Select your filters above and click Filter Data to load records.', false);
-          document.getElementById('pubRecordCount').innerHTML =
-            `<i class="bi bi-database"></i> ${pubData.length} Total`;
+          if (_pubRestoreFilterState(prevUiState)) {
+            // Re-apply the user's previous filters automatically — a
+            // re-open (save, Back, module switch) no longer drops them.
+            pubCurrentPage = Math.max(1, parseInt(prevUiState.page, 10) || 1);
+            applyPubFilters();
+            if (prevUiState.scrollY) setTimeout(() => window.scrollTo(0, prevUiState.scrollY), 0);
+          } else {
+            _pubShowEmptyState('Select your filters above and click Filter Data to load records.', false);
+            document.getElementById('pubRecordCount').innerHTML =
+              `<i class="bi bi-database"></i> ${pubData.length} Total`;
+          }
         })
         .withFailureHandler(err => {
           _pubShowEmptyState('Server error: ' + err.message, false);
@@ -517,9 +613,11 @@ function savePubRowEdit(keyVal) {
       if (res && res.success) {
         if (typeof showToast === 'function') showToast('Row saved successfully', true);
         pubEditingRowKey = null;
-        // Reload from the database so the table reflects the
-        // authoritative saved state (same pattern the full form uses).
-        openPublicModule(currentPubSheet);
+        // Patch the saved values into the in-memory row and re-render —
+        // filters, page and scroll stay exactly where the user left them
+        // (the old code re-opened the whole module). The next module
+        // open re-fetches authoritative data anyway (cache invalidated).
+        _pubApplySavedRowLocally(dataObj);
       } else {
         alert('Save Failed: ' + (res ? res.message : 'Unknown error'));
         if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-check-lg"></i>'; }
@@ -535,6 +633,51 @@ function savePubRowEdit(keyVal) {
 // ══════════════════════════════════════════════════════════════════════
 //  FORM BUILD
 // ══════════════════════════════════════════════════════════════════════
+// Visual grouping for the (long) school form — purely presentational.
+// Fields keep their existing order within sections; anything not listed
+// falls into an "Other" section at the end.
+const PUB_FORM_SECTIONS = [
+  { title: 'Location & Identification', ids: ['pub_PA', 'pub_Lat', 'pub_Long', 'pub_UCName', 'pub_UCNo', 'pub_NA', 'pub_PP'] },
+  { title: 'Building, Land & Rooms',    ids: ['pub_Kanal', 'pub_Marla', 'pub_Sarsai', 'pub_TotalArea', 'pub_Covered', 'pub_Uncovered', 'pub_Rooms', 'pub_Teaching', 'pub_NonTeaching', 'pub_Washrooms'] },
+  { title: 'Facilities & Furniture',    ids: ['pub_Elect', 'pub_BWStatus', 'pub_BWFeet', 'pub_Furniture'] },
+  { title: 'Enrollment & Category',     ids: ['pub_Enroll', 'pub_Category'] },
+  { title: 'ECCE',                      ids: ['pub_ECCEAvail', 'pub_ECCEProject', 'pub_CGName', 'pub_CGGender', 'pub_CGCnic', 'pub_CGCell'] },
+  { title: 'Bank & FTF Account',        ids: ['pub_Bank', 'pub_BankAddr', 'pub_Branch', 'pub_IBAN', 'pub_FTFAvail', 'pub_FTFBank', 'pub_FTFBranch', 'pub_FTFIban'] },
+  { title: 'Documents & Status',        ids: ['pub_fard_malikiat_pic', 'pub_Status'] },
+];
+
+// Per-field validation message: marks the field red and shows a specific
+// message (the .field-error div used to say only "Invalid value" and the
+// public form never filled it in).
+function _pubFieldError(fieldId, message) {
+  const wrap = document.getElementById('wrap_' + fieldId);
+  if (!wrap) return;
+  wrap.classList.add('ff-invalid');
+  const err = wrap.querySelector('.field-error');
+  if (err) err.textContent = message;
+}
+function _pubClearFieldErrors() {
+  document.querySelectorAll('#publicSchoolModal .ff-invalid').forEach(el => el.classList.remove('ff-invalid'));
+  document.querySelectorAll('#publicSchoolModal .field-error').forEach(el => { el.textContent = ''; });
+}
+// Format an IBAN as it is typed: uppercase, digits/letters only, grouped
+// in blocks of 4 for readability. Display only — save/validation code
+// strips spaces before checking the 24-character length. The caret is
+// kept on the same character across re-formatting.
+function formatPubIbanField(el) {
+  const raw = el.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 24);
+  const caret = el.selectionStart || 0;
+  const charsBeforeCaret = el.value.slice(0, caret).replace(/[^A-Z0-9]/g, '').length;
+  const formatted = raw.replace(/(.{4})/g, '$1 ').trim();
+  el.value = formatted;
+  let seen = 0, pos = 0;
+  while (pos < formatted.length && seen < charsBeforeCaret) {
+    if (/[A-Z0-9]/.test(formatted[pos])) seen++;
+    pos++;
+  }
+  try { el.setSelectionRange(pos, pos); } catch (e) {}
+}
+
 function buildPublicForm() {
   // Master fields (A-I) — read-only
   const mGrid = document.getElementById('pubMasterGrid');
@@ -549,14 +692,11 @@ function buildPublicForm() {
     }
   }
 
-  // Editable fields (J-AO)
+  // Editable fields (J-AO), grouped into titled sections so the long form
+  // scans quickly (was one flat grid of ~35 inputs).
   const eGrid = document.getElementById('pubEditableGrid');
-  eGrid.innerHTML = '';
-  PUB_EDITABLE_FIELDS.forEach(f => {
-    if (f.photo) {
-      eGrid.innerHTML += renderCertField(f);
-      return;
-    }
+  const fieldHtml = f => {
+    if (f.photo) return renderCertField(f);
     const input = f.type === 'select'
       ? `<select id="${f.id}" data-header="${f.header}" ${f.onchange ? `onchange="${f.onchange}"` : ''}>
            <option value="">Select</option>
@@ -570,13 +710,34 @@ function buildPublicForm() {
            ${f.oninput  ? `oninput="${f.oninput}"` : ''}
          >`;
 
-    eGrid.innerHTML +=
-      `<div class="ff${f.readonly ? ' ff-locked' : ''}" id="wrap_${f.id}" ${f.hidden ? 'style="display:none"' : ''}>
+    return `<div class="ff${f.readonly ? ' ff-locked' : ''}" id="wrap_${f.id}" ${f.hidden ? 'style="display:none"' : ''}>
          <span class="flabel" title="${f.hint || f.header}">${f.hint || f.header}</span>
          ${input}
-         <div class="field-error">Invalid value</div>
+         <div class="field-error"></div>
        </div>`;
+  };
+
+  const covered = new Set();
+  let html = '';
+  PUB_FORM_SECTIONS.forEach(sec => {
+    const fields = sec.ids.map(id => PUB_EDITABLE_FIELDS.find(f => f.id === id)).filter(Boolean);
+    if (!fields.length) return;
+    fields.forEach(f => covered.add(f.id));
+    html += `<div class="form-section">
+      <div class="form-section-title"><i class="bi bi-collection-fill"></i> ${escHtml(sec.title)}</div>
+      <div class="form-grid">`;
+    fields.forEach(f => { html += fieldHtml(f); });
+    html += `</div></div>`;
   });
+  const rest = PUB_EDITABLE_FIELDS.filter(f => !covered.has(f.id));
+  if (rest.length) {
+    html += `<div class="form-section">
+      <div class="form-section-title"><i class="bi bi-collection-fill"></i> Other</div>
+      <div class="form-grid">`;
+    rest.forEach(f => { html += fieldHtml(f); });
+    html += `</div></div>`;
+  }
+  eGrid.innerHTML = html;
   certWidgetSyncAll();
 }
 
@@ -618,6 +779,8 @@ function editPublic(keyVal) {
   document.querySelectorAll('.ff-invalid').forEach(el => el.classList.remove('ff-invalid'));
   certWidgetSyncAll();
   pubModal.show();
+  // Back closes the form instead of leaving the module (see js/index.js).
+  if (typeof formModalOpened === 'function') formModalOpened('publicForm');
 }
 
 function openPublicModal() {
@@ -633,6 +796,8 @@ function openPublicModal() {
   document.querySelectorAll('.ff-invalid').forEach(el => el.classList.remove('ff-invalid'));
   certWidgetSyncAll();
   pubModal.show();
+  // Back closes the form instead of leaving the module (see js/index.js).
+  if (typeof formModalOpened === 'function') formModalOpened('publicForm');
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -715,20 +880,23 @@ function handlePubFTF() {
 //  SAVE
 // ══════════════════════════════════════════════════════════════════════
 function submitPublicForm() {
+  _pubClearFieldErrors();
   const emisVal = document.getElementById('pub_m_0')?.value.trim();
   const nameVal = document.getElementById('pub_m_1')?.value.trim();
   if (!emisVal) {
+    _pubFieldError('pub_m_0', 'EMIS code is required.');
     if (typeof showToast === 'function') showToast('Emis code is required.', false);
     return;
   }
   if (!nameVal) {
+    _pubFieldError('pub_m_1', 'School Name is required.');
     if (typeof showToast === 'function') showToast('School Name is required.', false);
     return;
   }
 
   const iban = document.getElementById('pub_IBAN')?.value.trim().replace(/\s/g, '') || '';
   if (iban.length > 0 && iban.length !== 24) {
-    document.getElementById('wrap_pub_IBAN').classList.add('ff-invalid');
+    _pubFieldError('pub_IBAN', `IBAN must be exactly 24 characters — currently ${iban.length}.`);
     if (typeof showToast === 'function') showToast('IBAN must be exactly 24 characters', false);
     return;
   }
@@ -742,22 +910,22 @@ function submitPublicForm() {
     const ftfBranch = ftfBranchEl?.value.trim() || '';
     const ftfIban   = ftfIbanEl?.value.trim().replace(/\s/g, '') || '';
     if (!ftfBank) {
-      document.getElementById('wrap_pub_FTFBank').classList.add('ff-invalid');
+      _pubFieldError('pub_FTFBank', 'Required when FTF Account is Yes.');
       if (typeof showToast === 'function') showToast('FTF Bank Name is required when FTF Account is Yes.', false);
       return;
     }
     if (!ftfBranch) {
-      document.getElementById('wrap_pub_FTFBranch').classList.add('ff-invalid');
+      _pubFieldError('pub_FTFBranch', 'Required when FTF Account is Yes.');
       if (typeof showToast === 'function') showToast('FTF Bank Branch is required when FTF Account is Yes.', false);
       return;
     }
     if (!ftfIban) {
-      document.getElementById('wrap_pub_FTFIban').classList.add('ff-invalid');
+      _pubFieldError('pub_FTFIban', 'Required when FTF Account is Yes.');
       if (typeof showToast === 'function') showToast('FTF IBAN No. / Account No. is required when FTF Account is Yes.', false);
       return;
     }
     if (ftfIban.length !== 24) {
-      document.getElementById('wrap_pub_FTFIban').classList.add('ff-invalid');
+      _pubFieldError('pub_FTFIban', `FTF IBAN must be exactly 24 characters — currently ${ftfIban.length}.`);
       if (typeof showToast === 'function') showToast('FTF IBAN No. / Account No. must be exactly 24 characters', false);
       return;
     }
@@ -786,7 +954,11 @@ function submitPublicForm() {
       if (res.success) {
         if (typeof showToast === 'function') showToast(res.message, true);
         pubModal.hide();
-        openPublicModule(currentPubSheet);
+        // Table refresh: closing the form pops its {modal} history entry,
+        // and that Back-navigation re-opens the module with the user's
+        // filters intact. Only if this save somehow didn't go through a
+        // history-tracked modal open do we reload the module here.
+        if (!window._formModalNeedsPop) openPublicModule(currentPubSheet);
         if (typeof loadKPIs === 'function') loadKPIs();
       } else {
         if (typeof showToast === 'function') showToast(res.message, false);

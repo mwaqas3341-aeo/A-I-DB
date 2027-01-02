@@ -126,7 +126,86 @@ window.addEventListener('DOMContentLoaded', () => {
     privCurrentPage = 1;
     applyPrivFilters();
   });
+  // Edit-form modal: popping its history entry (Back / Save / Cancel)
+  // must always release the pushed {modal} state — see formModalOpened in
+  // js/index.js.
+  document.getElementById('privateSchoolModal').addEventListener('hidden.bs.modal', function () {
+    if (typeof formModalClosedViaUi === 'function') formModalClosedViaUi();
+  });
+  // Field errors clear themselves as soon as the user edits the field.
+  document.getElementById('privateSchoolModal').addEventListener('input', function (e) {
+    const wrap = e.target.closest('.ff.ff-invalid');
+    if (wrap) {
+      wrap.classList.remove('ff-invalid');
+      const err = wrap.querySelector('.field-error');
+      if (err) err.textContent = '';
+    }
+  });
 });
+
+// ══════════════════════════════════════════════════════════════════════
+//  FILTER STATE MEMORY + AUTO-APPLY  (same pattern as the public module)
+//  Filters used to be wiped on every module (re)open — including after
+//  every save — forcing users to filter and click "Filter Data" again.
+// ══════════════════════════════════════════════════════════════════════
+const PRIV_FILTER_IDS   = ['privFltRegStatus', 'privFltSchoolCategory', 'privFltDistrict', 'privFltTehsil', 'privFltMarkaz', 'privFltStatus', 'privFltSearch', 'privSearchInput'];
+let   _privAutoWireDone   = false;
+let   _privAutoApplyTimer = null;
+
+function _privCaptureFilterState() {
+  const values = {};
+  let hasAny = false;
+  PRIV_FILTER_IDS.forEach(id => {
+    const el = document.getElementById(id);
+    const v  = el ? el.value : '';
+    values[id] = v;
+    if (v) hasAny = true;
+  });
+  return {
+    sheet: currentPrivSheet, values, hasAny,
+    page: privCurrentPage, scrollY: window.scrollY || 0,
+    missingCard: privActiveMissingFilter || '',
+  };
+}
+
+function _privRestoreFilterState(saved) {
+  if (!saved || saved.sheet !== currentPrivSheet || !saved.hasAny) return false;
+  PRIV_FILTER_IDS.forEach(id => {
+    const el = document.getElementById(id);
+    if (el && saved.values[id]) el.value = saved.values[id];
+  });
+  return true;
+}
+
+function _privWireAutoApply() {
+  if (_privAutoWireDone) return;
+  _privAutoWireDone = true;
+  const debounced = () => {
+    clearTimeout(_privAutoApplyTimer);
+    _privAutoApplyTimer = setTimeout(() => { if (privDataLoaded) applyPrivFilters(); }, 250);
+  };
+  ['privFltRegStatus', 'privFltSchoolCategory', 'privFltDistrict', 'privFltTehsil', 'privFltMarkaz', 'privFltStatus', 'privFltSearch'].forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.addEventListener('change', debounced);
+  });
+}
+
+// Patch the just-saved row into the in-memory dataset and re-render with
+// the user's filters untouched (used by inline Row-Editing saves).
+function _privApplySavedRowLocally(dataObj) {
+  const keyVal = String(dataObj['Unique ID'] !== undefined ? dataObj['Unique ID'] : '').trim();
+  if (!privDataLoaded || !keyVal) { openPrivateModule(currentPrivSheet); return; }
+  const patch = Object.assign({}, dataObj);
+  const idx = privData.findIndex(r => String(r['Unique ID']) === keyVal);
+  if (idx === -1) {
+    const blank = {};
+    (privHeaders || []).forEach(h => { blank[h] = ''; });
+    privData.push(Object.assign(blank, patch));
+  } else {
+    privData[idx] = Object.assign({}, privData[idx], patch);
+  }
+  applyPrivFilters();
+}
 
 // ══════════════════════════════════════════════════════════════════════
 //  OPEN MODULE
@@ -135,6 +214,9 @@ window.addEventListener('DOMContentLoaded', () => {
 // ══════════════════════════════════════════════════════════════════════
 function openPrivateModule(sheetName) {
   try {
+    // Remember what the user had filtered BEFORE this open (the filter
+    // inputs are cleared below) so it can be restored once data arrives.
+    const prevUiState = _privCaptureFilterState();
     currentPrivSheet = sheetName;
     privDataLoaded   = false;
     privData         = [];
@@ -219,10 +301,21 @@ function openPrivateModule(sheetName) {
               renderPrivMissingCards();
             });
 
-            // Show "apply filter" prompt — do NOT render rows yet
-            _privShowEmptyState('Select your filters above and click Filter Data to load records.', false);
-            document.getElementById('privRecordCount').innerHTML =
-              `<i class="bi bi-database"></i> ${privData.length} Total`;
+            _privWireAutoApply();
+            if (_privRestoreFilterState(prevUiState)) {
+              // Re-apply the user's previous filters automatically — a
+              // re-open (save, Back, module switch) no longer drops them.
+              privCurrentPage = Math.max(1, parseInt(prevUiState.page, 10) || 1);
+              privActiveMissingFilter = prevUiState.missingCard || '';
+              applyPrivFilters();
+              if (prevUiState.values.privSearchInput) quickSearchPriv();
+              if (prevUiState.scrollY) setTimeout(() => window.scrollTo(0, prevUiState.scrollY), 0);
+            } else {
+              // Show "apply filter" prompt — do NOT render rows yet
+              _privShowEmptyState('Select your filters above and click Filter Data to load records.', false);
+              document.getElementById('privRecordCount').innerHTML =
+                `<i class="bi bi-database"></i> ${privData.length} Total`;
+            }
           })
           .withFailureHandler(err => {
             _privShowEmptyState('Server error: ' + err.message, false);
@@ -913,9 +1006,11 @@ function savePrivRowEdit(keyVal) {
       if (res && res.success) {
         if (typeof showToast === 'function') showToast('Row saved successfully', true);
         privEditingRowKey = null;
-        // Reload from the database so every card/filter/table reflects
-        // the authoritative saved state (same pattern the full form uses).
-        openPrivateModule(currentPrivSheet);
+        // Patch the saved values into the in-memory row and re-render —
+        // filters, page and scroll stay exactly where the user left them
+        // (the old code re-opened the whole module). The next module
+        // open re-fetches authoritative data anyway (cache invalidated).
+        _privApplySavedRowLocally(dataObj);
       } else {
         alert('Save Failed: ' + (res ? res.message : 'Unknown error'));
         if (btn) { btn.disabled = false; btn.innerHTML = '<i class="bi bi-check-lg"></i>'; }
@@ -974,18 +1069,30 @@ function refreshPrivateCategoryOptions(callback) {
 // ══════════════════════════════════════════════════════════════════════
 //  FORM BUILD
 // ══════════════════════════════════════════════════════════════════════
+// Visual grouping for the (long) private-school form — purely
+// presentational; fields keep their order within sections, anything not
+// listed falls into an "Other" section at the end.
+const PRIV_FORM_SECTIONS = [
+  { title: 'Registration & Identity',  ids: ['priv_uid', 'priv_district', 'priv_tehsil', 'priv_markaz', 'priv_cat', 'priv_name', 'priv_reg_status', 'priv_reg_no', 'priv_pepris_reg_no', 'priv_reg_exp'] },
+  { title: 'Documents',                ids: ['priv_e_license_pic', 'priv_bldg_fitness_pic', 'priv_health_pic'] },
+  { title: 'Level, Staff & Enrolment', ids: ['priv_level', 'priv_gender', 'priv_rooms', 'priv_teach_staff', 'priv_non_teach', 'priv_enrol', 'priv_sec_cat'] },
+  { title: 'Location & Address',       ids: ['priv_addr', 'priv_zebra', 'priv_long', 'priv_lat'] },
+  { title: 'Owner & Principal',        ids: ['priv_noval', 'priv_own_cnic', 'priv_own_cell', 'priv_prin_name', 'priv_prin_cnic', 'priv_prin_cell'] },
+  { title: 'Building Fitness',         ids: ['priv_bldg_exp', 'priv_bldg_issues', 'priv_bldg_eng_name', 'priv_pec_discipline', 'priv_pec_reg_no'] },
+  { title: 'Health & Hygiene',         ids: ['priv_health_exp'] },
+  { title: 'Security',                 ids: ['priv_gates', 'priv_op_gates', 'priv_cctv', 'priv_guards', 'priv_wall_h', 'priv_barbed', 'priv_fire', 'priv_ki_no', 'priv_ki_names', 'priv_ki_gate'] },
+  { title: 'Status',                   ids: ['priv_status'] },
+];
+
 function buildPrivateForm() {
   const pGrid = document.getElementById('privFormGrid');
-  pGrid.innerHTML = '';
 
-  PRIVATE_FIELD_CONFIG.forEach(f => {
+  const fieldHtml = f => {
     if (f.hidden) {
-      pGrid.innerHTML += `<input type="hidden" id="${f.id}" data-header="${f.header}" value="">`;
-      return;
+      return `<input type="hidden" id="${f.id}" data-header="${f.header}" value="">`;
     }
     if (f.photo) {
-      pGrid.innerHTML += renderCertField(f);
-      return;
+      return renderCertField(f);
     }
 
     let defaultVal = '';
@@ -1016,13 +1123,35 @@ function buildPrivateForm() {
     }
 
     const width = f.wide ? 'grid-column:1/-1;' : '';
-    pGrid.innerHTML += `
+    return `
       <div class="ff${f.readonly ? ' ff-locked' : ''}" id="wrap_${f.id}" style="${width}">
         <span class="flabel" title="${f.hint || f.header}">${f.hint || f.header}</span>
         ${inputHTML}
         <div class="field-error">Invalid</div>
       </div>`;
+  };
+
+  const covered = new Set();
+  let html = '';
+  PRIV_FORM_SECTIONS.forEach(sec => {
+    const fields = sec.ids.map(id => PRIVATE_FIELD_CONFIG.find(f => f.id === id)).filter(Boolean);
+    if (!fields.length) return;
+    fields.forEach(f => covered.add(f.id));
+    html += `<div class="form-section">
+      <div class="form-section-title"><i class="bi bi-collection-fill"></i> ${escHtml(sec.title)}</div>
+      <div class="form-grid">`;
+    fields.forEach(f => { html += fieldHtml(f); });
+    html += `</div></div>`;
   });
+  const rest = PRIVATE_FIELD_CONFIG.filter(f => !covered.has(f.id));
+  if (rest.length) {
+    html += `<div class="form-section">
+      <div class="form-section-title"><i class="bi bi-collection-fill"></i> Other</div>
+      <div class="form-grid">`;
+    rest.forEach(f => { html += fieldHtml(f); });
+    html += `</div></div>`;
+  }
+  pGrid.innerHTML = html;
 
   _pfPopulateJurisdictionSelects();
   certWidgetSyncAll();
@@ -1198,6 +1327,8 @@ function openPrivateModal() {
   document.querySelectorAll('.ff-invalid').forEach(el => el.classList.remove('ff-invalid'));
   certWidgetSyncAll();
   privModal.show();
+  // Back closes the form instead of leaving the module (see js/index.js).
+  if (typeof formModalOpened === 'function') formModalOpened('privateForm');
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -1252,6 +1383,8 @@ function editPrivate(keyVal) {
   document.querySelectorAll('.ff-invalid').forEach(el => el.classList.remove('ff-invalid'));
   certWidgetSyncAll();
   privModal.show();
+  // Back closes the form instead of leaving the module (see js/index.js).
+  if (typeof formModalOpened === 'function') formModalOpened('privateForm');
 }
 
 // ══════════════════════════════════════════════════════════════════════
@@ -1315,7 +1448,12 @@ function submitPrivateForm() {
           } else {
             if (typeof showToast === 'function') showToast('Record saved successfully', true);
             privModal.hide();
-            openPrivateModule(currentPrivSheet);
+            // Table refresh: closing the form pops its {modal} history
+            // entry, and that Back-navigation re-opens the module with
+            // the user's filters intact. Only if this save somehow
+            // didn't go through a history-tracked modal open do we
+            // reload the module here.
+            if (!window._formModalNeedsPop) openPrivateModule(currentPrivSheet);
             if (typeof loadKPIs === 'function') loadKPIs();
           }
         } else {
