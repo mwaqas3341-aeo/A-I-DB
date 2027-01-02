@@ -43,6 +43,7 @@ let _psRows = [];           // fetched PEPRIS records (pepris_school_rows shape)
 let _psMatches = new Map(); // source_row_id -> pepris_matches row
 let _psCandidates = [];     // portal schools, for matching
 let _psBusy = false;
+let _psProbe = [];          // last probe report from the pepris-fetch Edge Function
 
 // ── helpers ────────────────────────────────────────────────────────────────
 function _psIsAdmin() {
@@ -275,8 +276,60 @@ async function _psFetchPortal(district, tehsil) {
   if (res.status === 404) throw new Error('The PEPRIS fetcher is not deployed yet (Edge Function "pepris-fetch"). '
     + 'Paste the list or upload the file you saved from it — that runs the identical matching, finalize and backup path.');
   j = await res.json().catch(() => ({}));
-  if (!res.ok || !j.success) throw new Error(j.message || 'PEPRIS fetch failed (' + res.status + ').');
+  _psProbe = Array.isArray(j.probe) ? j.probe : [];
+  if (!res.ok || !j.success) {
+    _psShowProbe();   // the reason is in the report, and the admin is on a phone
+    throw new Error(j.message || 'PEPRIS fetch failed (' + res.status + ').');
+  }
   return j.rows || [];
+}
+
+// Runs the same endpoint search without writing anything, and prints what each
+// request shape returned. This is how PEPRIS gets diagnosed from a phone.
+async function peprisDiagnose() {
+  if (_psBusy) return;
+  const district = document.getElementById('ps_district').value;
+  const tehsil = document.getElementById('ps_tehsil').value;
+  if (!district || !tehsil) { showToast('Pick District and Tehsil first — the probe needs both.', false); return; }
+  _psBusy = true;
+  _psShowProbe('Checking PEPRIS from the server…');
+  try {
+    const base = (typeof CONFIG !== 'undefined' && CONFIG && CONFIG.SUPABASE_URL) ? CONFIG.SUPABASE_URL : null;
+    const { data: { session } } = await _sb.auth.getSession();
+    const res = await fetch(base + '/functions/v1/pepris-fetch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify({ district, tehsil, probe: true }),
+    });
+    const j = await res.json().catch(() => ({}));
+    _psProbe = Array.isArray(j.probe) ? j.probe : [];
+    if (res.status === 404) { _psShowProbe('The PEPRIS fetcher (Edge Function "pepris-fetch") is not deployed on this project yet.'); return; }
+    _psShowProbe(j.success
+      ? `Found it: ${j.shape} — ${j.total || (j.rows || []).length} school rows for ${district} → ${tehsil}.`
+      : (j.message || 'No request shape returned rows. See the report.'));
+  } catch (e) {
+    _psShowProbe('Diagnosis failed: ' + (e.message || e));
+  } finally { _psBusy = false; }
+}
+
+function _psShowProbe(headline) {
+  const box = document.getElementById('ps_report');
+  if (!box) return;
+  box.style.display = '';
+  const rows = (_psProbe || []).map(p => `<tr style="border-top:1px solid var(--b0)">
+      <td style="padding:4px 6px;font-family:monospace;font-size:.68rem;word-break:break-all">${escHtml(p.url || '')}</td>
+      <td style="padding:4px 6px;text-align:center">${escHtml(String(p.status == null ? '—' : p.status))}</td>
+      <td style="padding:4px 6px;text-align:center">${escHtml(String(p.rows_seen == null ? '—' : p.rows_seen))}</td>
+      <td style="padding:4px 6px;font-size:.68rem;color:var(--t2)">${escHtml(p.error || p.ctype || '')}</td>
+    </tr>`).join('');
+  box.innerHTML = `${headline ? `<div style="font-size:.76rem;margin-bottom:6px">${escHtml(headline)}</div>` : ''}
+    ${rows ? `<table style="width:100%;border-collapse:collapse;font-size:.72rem">
+      <thead><tr style="text-align:left;color:var(--t3)">
+        <th style="padding:4px 6px">request tried</th><th style="padding:4px 6px">HTTP</th>
+        <th style="padding:4px 6px">rows</th><th style="padding:4px 6px">note</th>
+      </tr></thead><tbody>${rows}</tbody></table>
+      <div style="font-size:.66rem;color:var(--t3);margin-top:6px">Send me a screenshot of this table — that is
+      everything needed to point the fetcher at the right address.</div>` : ''}`;
 }
 
 // Accepts a paste from the PEPRIS page (tab / comma / aligned spaces) or a saved
