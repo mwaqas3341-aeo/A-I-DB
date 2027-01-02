@@ -52,7 +52,19 @@ android {
     }
     buildTypes {
         release {
-            signingConfig System.getenv('KEYSTORE_FILE') ? signingConfigs.release : signingConfigs.debug
+            // Never silently ship a debug-signed release APK: without the
+            // keystore env vars the old config fell back to debug signing,
+            // which produces an installable-but-wrong artifact that would
+            // then fail to update over the real signed build. Fail loudly
+            // instead (the CI workflow already requires the secrets before
+            // it reaches Gradle; local release builds must provide them).
+            if (!System.getenv('KEYSTORE_FILE')) {
+                throw new GradleException(
+                    "Release build requires KEYSTORE_FILE, KEYSTORE_PASSWORD, KEY_ALIAS and KEY_PASSWORD env vars " +
+                    "(see .github/workflows/build-apk.yml). Use assembleDebug for local testing."
+                )
+            }
+            signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }
