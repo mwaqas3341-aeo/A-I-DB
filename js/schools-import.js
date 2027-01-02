@@ -16,13 +16,29 @@
  * PRIVATE SCHOOLS: inserts new records. No "Unique ID" column in the
  * template — that ID is system-generated on save, same as the manual
  * Add Private School form, so asking for it would just confuse people.
- * Duplicates are detected by School Name AND Registeration No (either
- * one matching an existing record — or another row earlier in the same
- * file — is enough to flag it); names are compared with whitespace
- * collapsed so stray tabs/double-spaces in messy source files don't
- * slip past the check. Flagged rows default to filling in blank DB
- * cells only; the reviewer can tick "Add as new anyway" per row to
- * insert it as a separate record regardless.
+ * Duplicates are detected by School Name AND the EMIS code on the PEPRIS
+ * certificate (either one matching an existing record — or another row
+ * earlier in the same file — is enough to FLAG it for the reviewer);
+ * names are compared with whitespace collapsed so stray tabs/double-spaces
+ * in messy source files don't slip past the check. Flagged rows default to
+ * filling in blank DB cells only; the reviewer can tick "Add as new
+ * anyway" per row to insert it as a separate record regardless.
+ * A row is never treated as the same school on its registration number
+ * alone without being shown in the Review step, and nothing is written
+ * until the reviewer confirms — see also "Registeration No" below.
+ *
+ * ★ REGISTRATION NUMBERS (two different identifiers):
+ *   private_schools.registration_no         → labelled
+ *       "EMIS code on PEPRIS Certificate"
+ *   private_schools.pepris_registration_no  → labelled "Registeration No"
+ *       (the number fetched from PEPRIS; nullable, added separately)
+ *   "Registeration No" is the EMIS field's OLD label, so uploaded files
+ *   exported before the rename carry that header for EMIS codes. The
+ *   column-mapping step resolves which field a given header feeds
+ *   (see _siPrivateRegOwner) instead of matching on the string alone.
+ *   Whether the duplicate check should switch to (or additionally use)
+ *   the fetched PEPRIS number is an OPEN decision for the admin — until
+ *   it is made, the check stays on the EMIS code, on both sides.
  * District/Tehsil/Markaz handling depends on the uploader's own
  * assigned jurisdiction(s):
  *   • Admin (no restriction)         → typed freely in the sheet.
@@ -44,7 +60,8 @@
  * Controlled-value fields (Status, School Gender, Registeration Status,
  * and any other dropdown field) are matched to their canonical value
  * regardless of case/spacing/punctuation; CNIC and Cell No fields are
- * reduced to digits; Registeration No keeps digits/commas only. This
+ * reduced to digits; the EMIS code and the PEPRIS Registeration No both
+ * keep digits/commas only (either may hold "123456, 789012"). This
  * happens silently — a correction is never an error — with a
  * best-effort summary logged to the console for debugging.
  */
@@ -76,7 +93,11 @@ const SCHOOL_IMPORT_CONFIG = {
     colMap: () => getPrivColMap(),
     hasWing: false, // private_schools has no Wing column in this system
     updateOnly: false,
-    dupCheckHeader: 'School Name', // also cross-checked against Registeration No — see _siBuildPrivatePreview
+    // Also cross-checked against the EMIS code (registration_no) — see
+    // _siBuildPrivatePreview. Both sides of that comparison are read from
+    // getPrivColMap(), never hardcoded, so the label rename cannot make
+    // the incoming column and the stored column disagree.
+    dupCheckHeader: 'School Name',
     requiredHeaders: ['School Name'],
     confirmLabel: 'Import These Records',
     templateFile: 'Private_Schools_Import_Template.xlsx',
@@ -159,14 +180,14 @@ function openSchoolImportModal(kind) {
   let instructions = cfg.instructions || '';
   if (kind === 'private') {
     if (_siJurMode.mode === 'admin') {
-      instructions = "Download the template below, fill in whatever historical records you have (leave columns blank if unknown), then upload it here. New schools are added as new records; a row that matches an existing school by School Name OR Registration No is flagged as a possible duplicate — its empty DB cells get filled in from the file (fields that already have a value are never overwritten), and it's not inserted as a second record unless you tick \"Add anyway\" on the Review step.";
+      instructions = "Download the template below, fill in whatever historical records you have (leave columns blank if unknown), then upload it here. New schools are added as new records; a row that matches an existing school by School Name OR its EMIS code on the PEPRIS certificate is flagged as a possible duplicate — its empty DB cells get filled in from the file (fields that already have a value are never overwritten), and it's not inserted as a second record unless you tick \"Add anyway\" on the Review step.";
       scopeNote.style.display = 'none';
     } else if (_siJurMode.mode === 'single') {
       const j = _siJurMode.jur[0];
-      instructions = `District/Tehsil/Markaz aren't in the template — every row you upload will automatically be saved under your own jurisdiction (${_siJurLabel(j)}). Just fill in the school details. A row matching an existing school by School Name OR Registration No is flagged as a possible duplicate — its empty DB cells get filled in from the file, and it's not inserted as a second record unless you tick "Add anyway" on the Review step.`;
+      instructions = `District/Tehsil/Markaz aren't in the template — every row you upload will automatically be saved under your own jurisdiction (${_siJurLabel(j)}). Just fill in the school details. A row matching an existing school by School Name OR its EMIS code on the PEPRIS certificate is flagged as a possible duplicate — its empty DB cells get filled in from the file, and it's not inserted as a second record unless you tick "Add anyway" on the Review step.`;
       scopeNote.style.display = 'none';
     } else {
-      instructions = "You're assigned to more than one jurisdiction, so District/Tehsil/Markaz can't be guessed automatically — on the Review step you'll pick which of your assigned jurisdictions each row belongs to from a dropdown. A row matching an existing school by School Name OR Registration No is flagged as a possible duplicate — its empty DB cells get filled in from the file, and it's not inserted as a second record unless you tick \"Add anyway\".";
+      instructions = "You're assigned to more than one jurisdiction, so District/Tehsil/Markaz can't be guessed automatically — on the Review step you'll pick which of your assigned jurisdictions each row belongs to from a dropdown. A row matching an existing school by School Name OR its EMIS code on the PEPRIS certificate is flagged as a possible duplicate — its empty DB cells get filled in from the file, and it's not inserted as a second record unless you tick \"Add anyway\".";
       scopeNote.innerHTML = `<i class="bi bi-shield-lock"></i> Your assigned jurisdictions: <b>${_siJurMode.jur.map(_siJurLabel).map(escHtml).join(' &nbsp;|&nbsp; ')}</b>`;
       scopeNote.style.display = '';
     }
@@ -214,9 +235,19 @@ function schoolImportGoToMapping() {
   const box = document.getElementById('si_mappingBody');
   box.innerHTML = targetHeaders.map(h => {
     const required = cfg.requiredHeaders.includes(h);
+    // Spell out the two registration-number fields, since one of their
+    // headers means different things in an old file and a new template.
+    let note = '';
+    if (_siKind === 'private') {
+      const { emis, pepris } = _siPrivRegHeaders();
+      if (emis && h === emis)      note = 'EMIS code as printed on the PEPRIS certificate (this was the old “Registeration No” column)';
+      else if (pepris && h === pepris) note = 'the school’s registration number on PEPRIS — a different identifier; left unmapped unless the file clearly means it';
+    }
     return `
-    <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
-      <label style="min-width:260px;font-size:.82rem">${escHtml(h)}${required ? ' <span style="color:var(--bad)">*</span>' : ''}</label>
+    <div style="display:flex;align-items:flex-start;gap:10px;margin-bottom:8px">
+      <label style="min-width:260px;font-size:.82rem">${escHtml(h)}${required ? ' <span style="color:var(--bad)">*</span>' : ''}
+        ${note ? `<span style="display:block;font-size:.7rem;color:var(--t3);font-weight:400;margin-top:2px">${escHtml(note)}</span>` : ''}
+      </label>
       <select id="si_map_${_siFieldId(h)}" style="flex:1;height:34px;border:1px solid var(--b0);border-radius:6px;padding:0 8px">
         <option value="">— None —</option>
         ${_siHeaders.map(sh => `<option value="${escHtml(sh)}" ${_siGuessColumn(h, sh) ? 'selected' : ''}>${escHtml(sh)}</option>`).join('')}
@@ -232,9 +263,70 @@ function schoolImportGoToMapping() {
 
 function _siFieldId(header) { return header.replace(/[^a-zA-Z0-9]/g, '_'); }
 
+// ── Header auto-matching ─────────────────────────────────────────────
+// Normally an uploaded column is auto-selected for the field whose label
+// is spelled the same. The private-schools registration fields are the
+// one place where that rule is unsafe:
+//
+//   registration_no        → now labelled "EMIS code on PEPRIS Certificate"
+//   pepris_registration_no → labelled "Registeration No"
+//
+// "Registeration No" was the EMIS field's label until that rename, so in
+// an old sheet it still means the EMIS code — auto-matching it to the new
+// PEPRIS column would copy 180+ EMIS codes into the wrong field. The
+// uploaded file itself tells the two cases apart: the current template
+// always carries its own "EMIS code on PEPRIS Certificate" column, so if
+// that column is present the bare "Registeration No" is the new PEPRIS
+// field, and if it isn't, "Registeration No" is the legacy EMIS column.
+// Either way exactly one field claims it, and the reviewer still sees and
+// can change both dropdowns on the Map Columns step.
+function _siNormHeader(s) { return String(s || '').toLowerCase().replace(/[^a-z0-9]/g, ''); }
+
+// Current labels of the two registration-number fields (never hardcoded:
+// a future relabel by the admin moves with them).
+function _siPrivRegHeaders() {
+  const map = (typeof getPrivColMap === 'function') ? getPrivColMap() : {};
+  return {
+    emis:   map.registration_no || '',
+    pepris: map.pepris_registration_no || '',
+  };
+}
+
+// Which registration-number field an uploaded header belongs to:
+// 'emis' | 'pepris' | '' (not one of them at all).
+function _siPrivateRegOwner(uploadedHeader) {
+  const { emis, pepris } = _siPrivRegHeaders();
+  const u = _siNormHeader(uploadedHeader);
+  if (!u) return '';
+  if (emis && u === _siNormHeader(emis)) return 'emis';
+  // Legacy spellings of the EMIS code column.
+  const legacy = ['Registeration No', 'Registration No', 'Registeration No. / EMIS Code',
+                  'Registeration No in Case of registered (EMIS Code)']
+    .map(_siNormHeader);
+  if (legacy.includes(u)) {
+    // Ambiguous: the new template means PEPRIS, an older file means EMIS.
+    if (pepris && u === _siNormHeader(pepris)) {
+      return _siHeaders.some(h => _siNormHeader(h) === _siNormHeader(emis)) ? 'pepris' : 'emis';
+    }
+    return 'emis';
+  }
+  if (u.includes('pepris') && (u.includes('regist') || u.includes('regno'))) return 'pepris';
+  if (u.includes('emis') && u.includes('pepris')) return 'emis';
+  return '';
+}
+
 function _siGuessColumn(targetHeader, uploadedHeader) {
-  const norm = s => s.toLowerCase().replace(/[^a-z0-9]/g, '');
-  return norm(targetHeader) === norm(uploadedHeader);
+  const t = _siNormHeader(targetHeader), u = _siNormHeader(uploadedHeader);
+  if (!t || !u) return false;
+  if (_siKind === 'private') {
+    const { emis, pepris } = _siPrivRegHeaders();
+    const isEmisTarget   = emis   && t === _siNormHeader(emis);
+    const isPeprisTarget = pepris && t === _siNormHeader(pepris);
+    if (isEmisTarget || isPeprisTarget) {
+      return _siPrivateRegOwner(uploadedHeader) === (isEmisTarget ? 'emis' : 'pepris');
+    }
+  }
+  return t === u;
 }
 
 // Real dropdown options for a template header, if it's a controlled
@@ -358,6 +450,12 @@ function _siComputeDiffs(row, existing, reverseMap, targetHeaders, excludeHeader
 
 async function _siBuildPrivatePreview(cfg, targetHeaders) {
   const reverseMap = Object.fromEntries(Object.entries(cfg.colMap()).map(([col, header]) => [header, col]));
+  // Header of the EMIS-code field (DB column registration_no). Read from
+  // the live column map, NOT hardcoded: after the label rename the string
+  // "Registeration No" belongs to a different field
+  // (pepris_registration_no), and comparing the incoming PEPRIS number
+  // against a stored EMIS code would flag unrelated schools as duplicates.
+  const EMIS_HDR = _siPrivRegHeaders().emis || 'Registeration No';
   const get = (raw, h) => {
     if (!_siMapping[h]) return '';
     const rawVal = raw[_siMapping[h]];
@@ -400,7 +498,12 @@ async function _siBuildPrivatePreview(cfg, targetHeaders) {
     const missing = cfg.requiredHeaders.filter(h => !row[h]);
 
     const nName = normName(row['School Name']);
-    const nReg = normReg(row['Registeration No']);
+    // Duplicate check runs on the EMIS code on both sides (file cell vs
+    // existing.registration_no). ★ OPEN ITEM: whether it should use the
+    // fetched PEPRIS Registeration No instead — or in addition — has not
+    // been decided by the admin, so behaviour is deliberately unchanged
+    // here; only the header lookup moved off the stale string.
+    const nReg = normReg(row[EMIS_HDR]);
 
     const dbNameHit = nName ? existingByName.get(nName) : null;
     const dbRegHit = nReg ? existingByReg.get(nReg) : null;
@@ -414,7 +517,7 @@ async function _siBuildPrivatePreview(cfg, targetHeaders) {
 
     const dupReasons = [];
     if (dbNameHit) dupReasons.push('School Name matches an existing record');
-    if (dbRegHit && dbRegHit !== dbNameHit) dupReasons.push(`Registration No "${row['Registeration No']}" matches an existing record`);
+    if (dbRegHit && dbRegHit !== dbNameHit) dupReasons.push(`${EMIS_HDR} "${row[EMIS_HDR]}" matches an existing record`);
     if (isFileDuplicate) dupReasons.push(`Also appears earlier in this file (row ${((fileNameHitIdx ?? fileRegHitIdx)) + 2})`);
 
     let location, jurIndex = null;
@@ -541,7 +644,15 @@ function _siRenderPreview(cfg) {
     const bits = (r.dupReasons || []).map(escHtml);
     if (r.existing) {
       const ex = r.existing;
-      bits.push(`Existing record: ${escHtml([ex.district, ex.tehsil, ex.markaz_name].filter(Boolean).join(' → ') || '—')}${ex.registration_no ? `, Reg No ${escHtml(String(ex.registration_no))}` : ''}`);
+      // Both identifiers of the record being matched, labelled with their
+      // current field names — a bare "Reg No" here was ambiguous once the
+      // EMIS field was renamed and the PEPRIS number added.
+      const { emis: emisHdr, pepris: peprisHdr } = _siPrivRegHeaders();
+      const ids = [
+        ex.registration_no ? `${emisHdr || 'EMIS code'} ${escHtml(String(ex.registration_no))}` : '',
+        ex.pepris_registration_no ? `${peprisHdr || 'PEPRIS Registeration No'} ${escHtml(String(ex.pepris_registration_no))}` : '',
+      ].filter(Boolean);
+      bits.push(`Existing record: ${escHtml([ex.district, ex.tehsil, ex.markaz_name].filter(Boolean).join(' → ') || '—')}${ids.length ? `, ${ids.join(', ')}` : ''}`);
     }
     return bits.join('<br>');
   };
