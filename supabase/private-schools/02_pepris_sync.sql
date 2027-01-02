@@ -2,8 +2,11 @@
 --  PEPRIS SYNC — fetch runs, fetched rows, match decisions, finalization
 --  Private Schools > "Fetch from PEPRIS"
 -- ══════════════════════════════════════════════════════════════════════════
---  NOT YET APPLIED on bnvrblekeppkpvcjjpli. Requires admin approval before it
---  runs (this session writes nothing to the database on its own).
+--  APPLIED to bnvrblekeppkpvcjjpli on 2027-01-02 as the migration
+--  "pepris_sync_tables" (verified afterwards: 3 tables, RLS enabled, one
+--  admin-only policy each, private_schools +4 columns, 0 school rows touched).
+--  Kept here so a fresh/staging database can be brought to the same schema;
+--  every statement is idempotent (IF NOT EXISTS / DROP POLICY IF EXISTS).
 --
 --  WHY THESE TABLES EXIST
 --  ───────────────────────

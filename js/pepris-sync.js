@@ -250,15 +250,25 @@ function _psProgress(msg) {
 // to one obvious call: the Edge Function owns the URL, paging and HTML/JSON
 // parsing and returns { rows: [...] } in our row shape.
 async function _psFetchPortal(district, tehsil) {
-  const fn = (typeof SUPABASE_FN_BASE !== 'undefined' && SUPABASE_FN_BASE)
-    ? `${SUPABASE_FN_BASE}/pepris-fetch` : null;
-  if (!fn) throw new Error('The PEPRIS portal fetcher is not configured yet (Edge Function "pepris-fetch" is not deployed). '
-    + 'Use "Paste / upload the list" below — it runs the identical matching, finalize and backup path.');
-  const tok = (typeof _sb !== 'undefined' && _sb.auth) ? (await _sb.auth.getSession()).data.session?.access_token : null;
-  const res = await fetch(fn, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${tok}` },
-                                body: JSON.stringify({ district, tehsil }) });
-  const j = await res.json().catch(() => ({}));
-  if (!res.ok || !j.success) throw new Error(j.message || 'PEPRIS fetch failed.');
+  // Same call shape the certificate widgets already use (js/cert-bundle.js):
+  // CONFIG.SUPABASE_URL + /functions/v1/<slug>, user's JWT forwarded so the
+  // function runs under the caller's own RLS scope.
+  const base = (typeof CONFIG !== 'undefined' && CONFIG && CONFIG.SUPABASE_URL) ? CONFIG.SUPABASE_URL : null;
+  if (!base || typeof _sb === 'undefined') throw new Error('PEPRIS fetcher is not available (no Supabase configuration on this page).');
+  const { data: { session } } = await _sb.auth.getSession();
+  if (!session || !session.access_token) throw new Error('Your session has expired — please sign in again.');
+  let res, j = {};
+  try {
+    res = await fetch(base + '/functions/v1/pepris-fetch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + session.access_token },
+      body: JSON.stringify({ district, tehsil }),
+    });
+  } catch (e) { throw new Error('Could not reach the PEPRIS fetcher: ' + e.message); }
+  if (res.status === 404) throw new Error('The PEPRIS fetcher is not deployed yet (Edge Function "pepris-fetch"). '
+    + 'Paste the list or upload the file you saved from it — that runs the identical matching, finalize and backup path.');
+  j = await res.json().catch(() => ({}));
+  if (!res.ok || !j.success) throw new Error(j.message || 'PEPRIS fetch failed (' + res.status + ').');
   return j.rows || [];
 }
 
