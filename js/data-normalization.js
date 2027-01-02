@@ -98,8 +98,12 @@ const DN_DIGIT_FIELDS = new Set([
   'owner_cnic', 'owner_cell_no', 'principal_cnic', 'principal_cell_no',
 ]);
 // Columns that may legitimately hold more than one number
-// (Registeration No hint: "e.g. 123456 or 123456, 789012").
-const DN_MULTI_NUMERIC_FIELDS = new Set(['registration_no']);
+// (the PEPRIS certificate fields: "e.g. 123456 or 123456, 789012").
+// Both the EMIS code on the certificate (registration_no) and the
+// school's own PEPRIS Registeration No (pepris_registration_no) can be
+// recorded as a comma-separated list, so neither may be reduced to a
+// single number.
+const DN_MULTI_NUMERIC_FIELDS = new Set(['registration_no', 'pepris_registration_no']);
 
 // ── 3. Correction log (debugging aid only — never blocks an upload) ─
 let DN_LOG = [];

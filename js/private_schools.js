@@ -41,10 +41,15 @@ const PRIV_SYSTEM_REF_HEADERS = [
 let privSchoolHierarchy = [];
 
 // Header keys for cascade filters
-let privFHeaders = { district: '', tehsil: '', markaz: '', status: '', name: '', regNo: '', regStatus: '', category: '' };
+let privFHeaders = { district: '', tehsil: '', markaz: '', status: '', name: '', regNo: '', emisCode: '', regStatus: '', category: '' };
 
 // ═══════════════════════════════════════════════════════════════════
-//  FIELD CONFIG — Columns A to AK
+//  FIELD CONFIG — one entry per stored field, in display order.
+//  `col` is the private_schools column and `header` is the display/
+//  export header that everything else keys off (getPrivColMap() in
+//  js/api.js is derived from this list), so a rename here is a rename
+//  everywhere. Headers must stay unique — two fields sharing one label
+//  makes every row lookup ambiguous.
 // ═══════════════════════════════════════════════════════════════════
 const PRIVATE_FIELD_CONFIG = [
   { header: 'Unique ID', col: 'unique_id',                                                                                    id: 'priv_uid',         readonly: true,  placeholder: 'Auto-generated' },
@@ -54,7 +59,21 @@ const PRIVATE_FIELD_CONFIG = [
   { header: 'School Category', col: 'school_category',   hint: 'School Category',                       id: 'priv_cat',         type: 'select', options: [] },
   { header: 'School Name', col: 'school_name',                                                                                  id: 'priv_name',        wide: true },
   { header: 'Registeration Status', col: 'registration_status', hint: 'Registeration Status (Registered/Non Registered/Expired/In Process/Provisional E-License Issued)',       id: 'priv_reg_status',  type: 'select', options: ['Registered', 'Non Registered', 'Expired', 'In Process', 'Provisional E-License Issued'], onchange: 'handleRegStatus()' },
-  { header: 'Registeration No', col: 'registration_no',  hint: 'Registeration No in Case of registered (EMIS Code)',                id: 'priv_reg_no',      type: 'text', readonly: true, placeholder: 'e.g. 123456 or 123456, 789012' },
+  // The EMIS code, as printed on the PEPRIS registration certificate.
+  // Only the LABEL was renamed (it used to read "Registeration No in
+  // Case of registered (EMIS Code)"); the DB column keeps its historical
+  // name `registration_no`, so nothing stored was touched.
+  { header: 'EMIS code on PEPRIS Certificate', col: 'registration_no',  hint: 'EMIS code on PEPRIS Certificate',                id: 'priv_reg_no',      type: 'text', readonly: true, placeholder: 'e.g. 123456 or 123456, 789012' },
+  // The school's registration number on the PEPRIS portal itself, which
+  // is a different identifier from the EMIS code above and lives in its
+  // own nullable column (private_schools.pepris_registration_no).
+  // ★ This header deliberately REUSES the old label "Registeration No" —
+  //   the admin's chosen spelling. Because every export/template produced
+  //   before this rename used that same string for the EMIS code, no
+  //   other file may compare/hardcode it: always resolve it through
+  //   _privHeaderFor('pepris_registration_no') / getPrivColMap(), and see
+  //   the header-alias rules in js/schools-import.js.
+  { header: 'Registeration No', col: 'pepris_registration_no',  hint: 'Registeration No (as fetched from PEPRIS)',                id: 'priv_pepris_reg_no', type: 'text', readonly: true, placeholder: 'e.g. 123456' },
   { header: 'E-License Pictures', col: 'e_license_pics', id: 'priv_e_license_pic', photo: true, maxPhotos: 6 },
   { header: 'Date of Expiry of Registeration', col: 'registration_expiry_date', hint: 'Date of Expiry of Registeration',                     id: 'priv_reg_exp',     type: 'date'   },
   { header: 'Level', col: 'level',             hint: 'Level (Primary,Middle,High,Higher Secondary)',                      id: 'priv_level',       type: 'select', options: ['Primary', 'Middle', 'High', 'Higher Secondary'] },
@@ -252,9 +271,29 @@ function setupPrivFilterHeaders() {
   privFHeaders.markaz    = findH(['markaz name', 'markaz']);
   privFHeaders.status    = findH(['status']);
   privFHeaders.name      = findH(['school name']);
-  privFHeaders.regNo     = findH(['emis code', 'reg no', 'registeration no']);
+  // The EMIS code and the PEPRIS Registeration No are two different
+  // columns now, and "Registeration No" is shared between the new
+  // PEPRIS field and the EMIS field's OLD label — so resolve both by
+  // exact header first and only fall back to substring guessing for
+  // data loaded from an older export (see _privHeaderFor below).
+  privFHeaders.emisCode  = findHExact('EMIS code on PEPRIS Certificate') || findH(['emis code']);
+  privFHeaders.regNo     = findHExact('Registeration No') || findH(['pepris reg', 'reg no']);
   privFHeaders.regStatus = findHExact('Registeration Status');
   privFHeaders.category  = findHExact('School Category');
+}
+
+// ── Display header for a DB column, read from the live field config ──
+// Anything that needs to read a value out of a loaded row (or pass a
+// header to the backend) should go through this instead of hardcoding
+// the label: a relabel in PRIVATE_FIELD_CONFIG then fixes every call
+// site automatically, which is exactly what the previously hardcoded
+// 'Registeration No in Case of registered (EMIS Code) pepris' strings
+// in this file and in js/schools-import.js failed to do.
+function _privHeaderFor(col) {
+  const f = PRIVATE_FIELD_CONFIG.find(f => f.col === col);
+  if (f) return f.header;
+  const map = (typeof getPrivColMap === 'function') ? getPrivColMap() : null;
+  return (map && map[col]) || '';
 }
 
 // ★ NEW: Populate dropdowns from schoolHierarchy
@@ -777,7 +816,12 @@ function _renderPrivRowEditCell(header, row, keyVal) {
 
   // Registration-dependent fields start disabled/enabled based on the
   // row's current (unsaved) registration status, same rule as the form.
-  const regDependent = ['Registeration No', 'Date of Expiry of Registeration', 'Building Certificate Expirey', 'Health and hygiene Certificate Expirey'];
+  // Headers resolved from the config so the rename of the EMIS field (and
+  // the addition of the PEPRIS Registeration No) can't leave a stale
+  // string here silently unlocking nothing.
+  const regDependent = [_privHeaderFor('registration_no'), _privHeaderFor('pepris_registration_no'),
+                        'Date of Expiry of Registeration', 'Building Certificate Expirey',
+                        'Health and hygiene Certificate Expirey'].filter(Boolean);
   let disabledAttr = '';
   if (regDependent.includes(header)) {
     const st = row['Registeration Status'];
@@ -795,7 +839,7 @@ function _onPrivRowRegStatusChange(keyVal) {
   const stEl = document.getElementById(`re_priv_reg_status_${safe}`);
   if (!stEl) return;
   const unlock = REG_FIELDS_UNLOCKED_STATUSES.includes(stEl.value);
-  ['priv_reg_no', 'priv_reg_exp', 'priv_bldg_exp', 'priv_health_exp'].forEach(fid => {
+  ['priv_reg_no', 'priv_pepris_reg_no', 'priv_reg_exp', 'priv_bldg_exp', 'priv_health_exp'].forEach(fid => {
     const el = document.getElementById(`re_${fid}_${safe}`);
     if (el) el.disabled = !unlock;
   });
@@ -1077,23 +1121,46 @@ function searchExistingSchools(val) {
   );
 
   if (matches.length > 0) {
+    // Review aid only — nothing here writes or merges anything. A row is
+    // listed because its NAME matched; the EMIS/PEPRIS numbers are shown
+    // for the admin to compare, and are deliberately never used to decide
+    // that two records are the same school. The district/tehsil of each
+    // match is surfaced (and same-district+tehsil matches put first)
+    // because a name match outside the school's own district/tehsil is
+    // normally a different school.
+    const clean = s => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const dH = _privHeaderFor('district'), tH = _privHeaderFor('tehsil'), mH = _privHeaderFor('markaz_name');
+    const emisH = _privHeaderFor('registration_no'), peprisH = _privHeaderFor('pepris_registration_no');
+    const lvlH = _privHeaderFor('level');
+    const formD = document.getElementById('priv_district')?.value || '';
+    const formT = document.getElementById('priv_tehsil')?.value || '';
+    const sameJur = m => (!formD || clean(m[dH]) === clean(formD)) && (!formT || clean(m[tH]) === clean(formT));
+    const ordered = [...matches].sort((a, b) => (sameJur(b) ? 1 : 0) - (sameJur(a) ? 1 : 0));
+
     listDiv.innerHTML =
       `<div style="color:var(--warn);font-size:0.75rem;font-weight:700;padding:6px;
                    background:var(--warn-bg);border-radius:6px;margin-bottom:8px;">
          <i class="bi bi-exclamation-triangle-fill"></i>
          Similar schools found! Click to load data or proceed as new.
        </div>` +
-      matches.map(m => `
+      ordered.map(m => {
+        const inJur = sameJur(m);
+        const nums = [[emisH, 'EMIS'], [peprisH, 'PEPRIS Reg No']]
+          .filter(([h]) => h).map(([h, lbl]) => `${lbl}: ${_privEsc(m[h] || 'N/A')}`).join(' | ');
+        return `
         <div onclick="loadMatchedSchool('${String(m['Unique ID'] || '').replace(/'/g, "\\'")}')"
-          style="padding:10px;background:var(--s0);border:1px solid var(--b0);
-                 border-radius:6px;cursor:pointer;transition:background 0.15s;margin-bottom:4px">
+          style="padding:10px;background:var(--s0);border:1px solid ${inJur ? 'var(--warn)' : 'var(--b0)'};
+                 border-radius:6px;cursor:pointer;transition:background 0.15s;margin-bottom:4px;${inJur ? '' : 'opacity:.75'}">
           <strong style="color:var(--brand);display:block;font-size:0.85rem;">${_privEsc(m[nameH])}</strong>
-          <span style="font-size:0.7rem;color:var(--t2);">
-            EMIS/Reg: ${_privEsc(m['Registeration No in Case of registered (EMIS Code) pepris'] || 'N/A')} |
-            Level: ${_privEsc(m['Level (Primary,Middle,High,Higher Secondary)'] || 'N/A')}
+          <span style="font-size:0.7rem;color:var(--t2);display:block;">
+            ${_privEsc([m[dH], m[tH], m[mH]].filter(Boolean).join(' → ') || 'Location not recorded')}
+            ${inJur ? '' : ' · <b>different district/tehsil</b>'}
           </span>
-        </div>`
-      ).join('');
+          <span style="font-size:0.7rem;color:var(--t2);">
+            ${nums} | Level: ${_privEsc(lvlH ? (m[lvlH] || 'N/A') : 'N/A')}
+          </span>
+        </div>`;
+      }).join('');
   } else {
     listDiv.innerHTML =
       `<div style="color:var(--ok);font-size:0.75rem;font-weight:700;padding:6px;
@@ -1334,10 +1401,11 @@ function handleRegStatus(preserveValue) {
   const unlockRegFields = REG_FIELDS_UNLOCKED_STATUSES.includes(st);
 
   const fieldsToToggle = [
-    { input: 'priv_reg_no',      wrap: 'wrap_priv_reg_no' },
-    { input: 'priv_reg_exp',     wrap: 'wrap_priv_reg_exp' },
-    { input: 'priv_bldg_exp',    wrap: 'wrap_priv_bldg_exp' },
-    { input: 'priv_health_exp',  wrap: 'wrap_priv_health_exp' },
+    { input: 'priv_reg_no',        wrap: 'wrap_priv_reg_no' },
+    { input: 'priv_pepris_reg_no', wrap: 'wrap_priv_pepris_reg_no' },
+    { input: 'priv_reg_exp',       wrap: 'wrap_priv_reg_exp' },
+    { input: 'priv_bldg_exp',      wrap: 'wrap_priv_bldg_exp' },
+    { input: 'priv_health_exp',    wrap: 'wrap_priv_health_exp' },
   ];
 
   fieldsToToggle.forEach(({ input, wrap }) => {
