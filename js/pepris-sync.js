@@ -99,8 +99,9 @@ async function peprisSyncOpen() {
   if (!_psIsAdmin()) { showToast('Only an Admin can run a PEPRIS fetch.', false); return; }
   _psModal = bootstrap.Modal.getOrCreateInstance(document.getElementById('peprisSyncModal'));
   _psRun = null; _psRows = []; _psMatches = new Map();
-  document.getElementById('ps_step').style.display = '';
-  document.getElementById('ps_results').style.display = 'none';
+  // There is no #ps_step element — an earlier version reset it here, which threw
+  // "Cannot read properties of null (reading 'style')" on every tap and left the
+  // popup closed. _psStep('form') below already shows the form and hides results.
   _psFillJurisdictionSelects();
   _psStep('form');
   _psModal.show();

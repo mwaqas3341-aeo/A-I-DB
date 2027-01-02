@@ -4,10 +4,11 @@
   "private": true,
   "description": "A-I-DB web portal (Apps-Script-shaped client over Supabase) — repo-level checks and tooling.",
   "scripts": {
-    "test": "npm run validate:actions && npm run check:syntax && npm run check:actions && npm run test:escaping",
+    "test": "npm run validate:actions && npm run check:syntax && npm run check:actions && npm run check:ids && npm run test:escaping",
     "validate:actions": "node tools/validate-actions.mjs",
     "check:syntax": "node tools/check-syntax.mjs",
     "check:actions": "node tools/check-action-contract.mjs",
+    "check:ids": "node tools/check-dom-ids.mjs",
     "test:escaping": "node tools/test-escaping.mjs"
   }
 }
