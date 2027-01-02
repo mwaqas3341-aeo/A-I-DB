@@ -324,6 +324,8 @@ function perfClosedHtml(data) {
 }
 
 async function perfBuildCertificatePdfBytes(pagesHtml) {
+  // Load html2canvas + jsPDF on first use (they are no longer eager).
+  await ensurePdfRenderLibs();
   const target = document.getElementById("iaPdfRenderTarget");
 
   // Same reliable off-screen-capture pattern as bpRenderTargetIntoPdf

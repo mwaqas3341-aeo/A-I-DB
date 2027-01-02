@@ -949,6 +949,36 @@ function _getUser() {
   } catch { return null; }
 }
 
+// ── Server-verified admin check ────────────────────────────────────────
+// The cached localStorage profile claims roles, but roles can change
+// server-side at any moment (and a stale/admin-cached profile may exist
+// on a shared browser). Admin-only apiCall actions verify the role
+// against the database (60s in-memory cache per user) instead of
+// trusting the cache. Fails CLOSED on any error: if the role cannot be
+// confirmed, the action is refused — RLS still enforces the real
+// authorization server-side; this stops the UI/gateway path from
+// acting on a stale claim.
+let _adminVerifyCache = { userId: null, isAdmin: false, at: 0 };
+async function _isAdminVerified() {
+  const TTL = 60 * 1000;
+  try {
+    const { data: authData } = await _sb.auth.getUser();
+    const authUser = authData && authData.user;
+    if (!authUser) return false;
+    const now = Date.now();
+    if (_adminVerifyCache.userId === authUser.id && (now - _adminVerifyCache.at) < TTL) {
+      return _adminVerifyCache.isAdmin;
+    }
+    const { data, error } = await _sb.from('app_users').select('role').eq('id', authUser.id).single();
+    if (error || !data) return false;
+    const isAdmin = String(data.role || '').toLowerCase() === 'admin';
+    _adminVerifyCache = { userId: authUser.id, isAdmin, at: now };
+    return isAdmin;
+  } catch (e) {
+    return false;
+  }
+}
+
 /**
  * Calls the admin-user-management Edge Function for privileged
  * operations (create/delete user, reset password) that need the
@@ -1970,6 +2000,7 @@ async function apiCall(action, payload) {
     }
 
     case 'saveSystemSetting': {
+      if (!(await _isAdminVerified())) return { success: false, message: 'Admin access required.' };
       if (!user || !user.id || (user.role || '').toLowerCase() !== 'admin') {
         return { success: false, message: 'Only Admins can change system settings.' };
       }
@@ -3425,6 +3456,7 @@ async function apiCall(action, payload) {
 
     // ── ADMIN — USERS ─────────────────────────────────────────────────
     case 'getUsers': {
+      if (!(await _isAdminVerified())) return { success: false, message: 'Admin access required.' };
       const { data, error } = await _sb.from('app_users').select('*').order('name');
       if (error) return { success: false, message: error.message };
       const headers = Object.values(USER_COL_MAP);
@@ -3800,6 +3832,7 @@ async function apiCall(action, payload) {
 
     // Admin-only: manage which users hold Tehsil Representative authority.
     case 'listTehsilReps': {
+      if (!(await _isAdminVerified())) return { success: false, message: 'Admin access required.' };
       if (!user || String(user.role).toLowerCase() !== 'admin') return { success: false, message: 'Admin access required.' };
       const { data, error } = await _sb.from('tehsil_representatives')
         .select('id, user_id, tehsil, wing, assigned_at, app_users(name, personal_no)').order('tehsil');
@@ -3828,6 +3861,7 @@ async function apiCall(action, payload) {
     // Lists every tehsil+wing that actually has users, merged with whatever
     // config rows exist (missing = Individual by default).
     case 'listTehsilBudgetConfig': {
+      if (!(await _isAdminVerified())) return { success: false, message: 'Admin access required.' };
       if (!user || String(user.role).toLowerCase() !== 'admin') return { success: false, message: 'Admin access required.' };
       const { data: scopes } = await _sb.from('app_users').select('tehsil, wing').not('tehsil', 'is', null).not('wing', 'is', null);
       const { data: cfgRows } = await _sb.from('tehsil_budget_config').select('tehsil, wing, budget_type, updated_at');
@@ -3846,6 +3880,7 @@ async function apiCall(action, payload) {
     }
 
     case 'setTehsilBudgetType': {
+      if (!(await _isAdminVerified())) return { success: false, message: 'Admin access required.' };
       if (!user || String(user.role).toLowerCase() !== 'admin') return { success: false, message: 'Admin access required.' };
       const p = Array.isArray(payload) ? payload[0] : (payload || {});
       if (!p.tehsil || !p.wing || !['collective', 'individual'].includes(p.type)) {
@@ -3943,6 +3978,7 @@ async function apiCall(action, payload) {
 
     // Admin-only: lightweight roster for the batch-generate picker
     case 'saveUser': {
+      if (!(await _isAdminVerified())) return { success: false, message: 'Admin access required.' };
       const p = Array.isArray(payload) ? payload[0] : payload;
       const isTehsilRep = !!p.isTehsilRep;
       const reverseMap = Object.fromEntries(Object.entries(USER_COL_MAP).map(([c,h])=>[h,c]));
@@ -4051,6 +4087,7 @@ async function apiCall(action, payload) {
     }
 
     case 'deleteUser': {
+      if (!(await _isAdminVerified())) return { success: false, message: 'Admin access required.' };
       const p = Array.isArray(payload) ? payload[0] : payload;
       let userId = (p && typeof p === 'object') ? (p.id || p._id) : p;
       if (!userId) {
@@ -4064,6 +4101,7 @@ async function apiCall(action, payload) {
     }
 
     case 'resetUserPassword': {
+      if (!(await _isAdminVerified())) return { success: false, message: 'Admin access required.' };
       const p = Array.isArray(payload) ? payload[0] : payload;
       const userId = p?.id || p?._id || p?.userId;
       const newPassword = p?.newPassword || p?.password;
@@ -4075,6 +4113,7 @@ async function apiCall(action, payload) {
 
     // ── ADMIN — JURISDICTION DROPDOWNS ────────────────────────────────
     case 'getJurisdictionDropdownData': {
+      if (!(await _isAdminVerified())) return { success: false, message: 'Admin access required.' };
       const rows = await _fetchAllRows('schools', 'district, wing, tehsil, markaz, emis',
         null, null, 'emis');
       return {
@@ -4433,6 +4472,7 @@ function _hierarchyScopeDbFields(p) {
 
     case 'saveDesignationRow':
     case 'saveCategoryRow': {
+      if (!(await _isAdminVerified())) return { success: false, message: 'Admin access required.' };
       const table = action === 'saveDesignationRow' ? 'staff_designations' : 'private_school_categories';
       const arr = Array.isArray(payload) ? payload : [payload];
       const p = arr[0] || {};
@@ -4464,6 +4504,7 @@ function _hierarchyScopeDbFields(p) {
 
     case 'deleteDesignationRow':
     case 'deleteCategoryRow': {
+      if (!(await _isAdminVerified())) return { success: false, message: 'Admin access required.' };
       const table = action === 'deleteDesignationRow' ? 'staff_designations' : 'private_school_categories';
       const p = Array.isArray(payload) ? payload[0] : payload;
       const id = p?._id || p?.id || p;
@@ -4719,8 +4760,10 @@ function _hierarchyScopeDbFields(p) {
         }
 
         if (type === 'pdf') {
+          // jsPDF/html2canvas load on first use now (see js/script-loader.js).
+          try { await ensurePdfRenderLibs(); } catch (e) { /* guard below reports the failure */ }
           const JsPdfCtor = window.jspdf && window.jspdf.jsPDF;
-          if (!JsPdfCtor) return { success: false, error: 'PDF library not loaded yet — please retry in a moment.' };
+          if (!JsPdfCtor) return { success: false, error: 'PDF libraries could not be loaded — check your internet connection and retry.' };
           const doc = new JsPdfCtor({ orientation: 'landscape', unit: 'pt', format: 'a4' });
           const pageW  = doc.internal.pageSize.getWidth();
           const pageH  = doc.internal.pageSize.getHeight();

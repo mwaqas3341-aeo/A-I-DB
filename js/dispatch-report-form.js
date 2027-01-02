@@ -546,6 +546,8 @@ function previewReport() {
 }
 
 async function generateReportPdfBlob() {
+  // Load html2canvas + jsPDF on first use (they are no longer eager).
+  await ensurePdfRenderLibs();
   const target = document.getElementById('reportPdfRenderTarget');
   target.innerHTML = buildReportTemplateHtml();
 
@@ -588,7 +590,9 @@ async function generateReportPdfBlob() {
 //    have every one of their pages copied in as-is. ─────────────────────
 async function _mergeAttachmentsIntoPdf(baseBytes) {
   if (!reportAttachments.length) return baseBytes;
-  if (typeof PDFLib === 'undefined') {
+  try {
+    await ensurePdfLib();
+  } catch (e) {
     console.warn('pdf-lib not loaded — attachments will not be merged into the report PDF.');
     return baseBytes;
   }

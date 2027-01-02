@@ -379,6 +379,17 @@ function confirmDeleteGeneralRow(kind, ri) {
 }
 
 function openAdminModule() {
+  // Role guard — defense in depth for #admin deep links and stale UI:
+  // even if the Admin Panel nav button were somehow visible (it is now
+  // explicitly hidden for non-admins in enterApp/doLogout), a non-admin
+  // can never OPEN the panel. Server-side data remains protected by
+  // RLS/gateway authorization regardless of this UI gate.
+  if (typeof currentUser === 'undefined' || !currentUser ||
+      String(currentUser.role || '').toLowerCase() !== 'admin') {
+    if (typeof showToast === 'function') showToast('Admin access required.', false);
+    if (typeof navigateTo === 'function') navigateTo('home');
+    return;
+  }
   switchGlobalTab('adminDataView', null);
   loadJurisdictionDropdowns();
 }

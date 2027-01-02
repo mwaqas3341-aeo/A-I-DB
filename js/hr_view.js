@@ -272,10 +272,17 @@ function openHrModule() {
   }
   refreshHrDashboardCounts();
   _hrApplyPermissionGating();
+  // Remember the user's last HR filter selection — rebuilding the
+  // dropdowns below used to wipe it on every module re-entry.
+  const prevUiState = _hrCaptureFilterState();
+  const restoreFilters = () => {
+    if (_hrRestoreFilterState(prevUiState)) applyHrFilter();
+  };
   if (hrSchoolCache.length === 0) {
-    _hrLoadSchoolHierarchy(1);
+    _hrLoadSchoolHierarchy(1, restoreFilters);
   } else {
     buildHrDistrictDropdown();
+    restoreFilters();
   }
 }
 
@@ -304,7 +311,7 @@ function _hrApplyPermissionGating() {
 const HR_SCHOOL_LOAD_MAX_ATTEMPTS = 4;
 const HR_SCHOOL_LOAD_BACKOFF_MS   = [1500, 3000, 6000]; // between attempts 1→2, 2→3, 3→4
 
-function _hrLoadSchoolHierarchy(attempt) {
+function _hrLoadSchoolHierarchy(attempt, onDone) {
   document.getElementById('hrFilterDistrict').innerHTML = '<option>Loading…</option>';
   _hrShowFilterStatus(
     attempt === 1 ? 'loading' : 'retrying',
@@ -319,12 +326,13 @@ function _hrLoadSchoolHierarchy(attempt) {
       hrSchoolCache = data || [];
       buildHrDistrictDropdown();
       _hrHideFilterStatus();
+      if (typeof onDone === 'function') onDone();
     })
     .withFailureHandler(err => {
       if (attempt < HR_SCHOOL_LOAD_MAX_ATTEMPTS) {
         const delay = HR_SCHOOL_LOAD_BACKOFF_MS[attempt - 1] || 6000;
         _hrShowFilterStatus('loading', `Slow internet connection — taking longer than usual, please wait…`);
-        setTimeout(() => _hrLoadSchoolHierarchy(attempt + 1), delay);
+        setTimeout(() => _hrLoadSchoolHierarchy(attempt + 1, onDone), delay);
       } else {
         document.getElementById('hrFilterDistrict').innerHTML = '<option value="">Failed to load</option>';
         _hrShowFilterStatus(
@@ -448,11 +456,54 @@ function onHrTehsilChange() {
 function hrPopulateSelect(id, values, placeholder) {
   const el = document.getElementById(id);
   if (!el) return;
+  const cur = el.value; // keep the selection if it survives the rebuild
   el.innerHTML = `<option value="">${placeholder}</option>` +
-    values.map(v => `<option value="${v}">${v}</option>`).join('');
+    values.map(v => `<option value="${escHtml(v)}">${escHtml(v)}</option>`).join('');
+  if (values.includes(cur)) el.value = cur;
+}
+
+// ── HR filter state memory ─────────────────────────────────────────
+// Re-entering the HR module rebuilt the filter dropdowns, wiping the
+// user's selection. Capture/restore it around the rebuild and auto-apply
+// so Back / module switches behave like the Public & Private modules.
+const HR_FILTER_IDS = ['hrFilterDistrict', 'hrFilterWing', 'hrFilterTehsil', 'hrFilterMarkaz', 'hrFilterEmis', 'hrFilterKeyword'];
+function _hrCaptureFilterState() {
+  const values = {};
+  let hasAny = false;
+  HR_FILTER_IDS.forEach(id => {
+    const el = document.getElementById(id);
+    const v  = el ? el.value : '';
+    values[id] = v;
+    if (v) hasAny = true;
+  });
+  return { sheet: hrCurrentSheetView, values, hasAny, page: hrCurrentPage };
+}
+function _hrRestoreFilterState(saved) {
+  if (!saved || saved.sheet !== hrCurrentSheetView || !saved.hasAny) return false;
+  // Top-down so each cascade narrows against the right parent; a saved
+  // value is only restored if it still exists in its (possibly narrowed)
+  // option list.
+  ['hrFilterDistrict', 'hrFilterWing', 'hrFilterTehsil', 'hrFilterMarkaz'].forEach(id => {
+    const el = document.getElementById(id);
+    const v  = saved.values[id];
+    if (!el || !v) return;
+    const exists = Array.from(el.options || []).some(o => o.value === v);
+    if (!exists) return;
+    el.value = v;
+    if (id === 'hrFilterDistrict') onHrDistrictChange();
+    if (id === 'hrFilterWing')     onHrWingChange();
+    if (id === 'hrFilterTehsil')   onHrTehsilChange();
+  });
+  const emis = document.getElementById('hrFilterEmis');
+  const kw   = document.getElementById('hrFilterKeyword');
+  if (emis) emis.value = saved.values.hrFilterEmis || '';
+  if (kw)   kw.value   = saved.values.hrFilterKeyword || '';
+  hrCurrentPage = Math.max(1, parseInt(saved.page, 10) || 1);
+  return true;
 }
 
 function clearHrFilters() {
+  document.getElementById('hrFilterDistrict').value = ''; // populate now preserves values — Clear must reset it too
   document.getElementById('hrFilterEmis').value    = '';
   document.getElementById('hrFilterKeyword').value = '';
   buildHrDistrictDropdown();

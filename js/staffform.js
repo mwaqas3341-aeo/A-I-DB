@@ -383,9 +383,39 @@ function sfmOnPersonalNoInput() {
     .checkPersonalNoDuplicate(pno, null);
 }
 
+// ---------- CNIC / cell number display formatting ----------
+// CNIC formats as 00000-0000000-0 while typing, cell as 0300-0000000.
+// The STORED values stay digits-only: sfmCollectData strips separators
+// before saving, and every validation strips before its digit-count
+// check, so login lookups and WhatsApp matching see exactly the same
+// digit strings as before.
+function _sfFormatDigits(el, groups) {
+  var max = groups.reduce(function (a, b) { return a + b; }, 0);
+  var raw = (el.value || '').replace(/\D/g, '').slice(0, max);
+  var caret = el.selectionStart || 0;
+  var digitsBefore = (el.value || '').slice(0, caret).replace(/\D/g, '').length;
+  var out = '', taken = 0, gi = 0;
+  while (taken < raw.length) {
+    var size = groups[gi];
+    out += raw.slice(taken, taken + size);
+    taken += size;
+    gi = Math.min(gi + 1, groups.length - 1);
+    if (taken < raw.length) out += '-';
+  }
+  el.value = out;
+  var seen = 0, pos = 0;
+  while (pos < out.length && seen < digitsBefore) {
+    if (/\d/.test(out[pos])) seen++;
+    pos++;
+  }
+  try { el.setSelectionRange(pos, pos); } catch (_e) {}
+}
+function formatSfCnicInput(el) { _sfFormatDigits(el, [5, 7, 1]); }
+function formatSfCellInput(el) { _sfFormatDigits(el, [4, 7]); }
+
 // ---------- CNIC live-check ----------
 function sfmOnCnicInput() {
-  var cnic   = (document.getElementById('sf_cnic').value || '').trim();
+  var cnic   = (document.getElementById('sf_cnic').value || '').replace(/\D/g, '');
   var infoEl = document.getElementById('sfm_cnicInfo');
   var errEl  = document.getElementById('sfe_cnic');
 
@@ -450,7 +480,7 @@ function sfmOnCnicInput() {
 
   google.script.run
     .withSuccessHandler(function(res) {
-      if ((document.getElementById('sf_cnic').value || '').trim() !== cnic) return;
+      if ((document.getElementById('sf_cnic').value || '').replace(/\D/g, '') !== cnic) return;
       if (res && res.found) {
         sfmCnicStatus = 'duplicate';
         infoEl.className = 'sfm-cnic-info warn';
@@ -708,6 +738,13 @@ function sfmPopulateForm(row) {
   if (row && sfmMode !== 'view') sfmOnEmisInput();
   toggleRegularizationDate();
   toggleContractFields();
+
+  // Re-apply display formatting to the just-populated fields (DB stores
+  // digits-only; the inputs show them dashed).
+  var _cnicEl = document.getElementById('sf_cnic');
+  if (_cnicEl) formatSfCnicInput(_cnicEl);
+  var _cellEl2 = document.getElementById('sf_cellNo');
+  if (_cellEl2) formatSfCellInput(_cellEl2);
 }
 
 // ---------- Collect form data ----------
@@ -720,6 +757,12 @@ function sfmCollectData() {
     // Date inputs already give YYYY-MM-DD, exactly what Postgres date
     // columns expect — send it as-is instead of reformatting it.
     data[key] = el.value || '';
+  });
+  // CNIC and cell number are stored separator-free even though the
+  // inputs format with dashes while typing (login lookup and WhatsApp
+  // matching compare raw digit strings).
+  ['cnic', 'cell_no'].forEach(function (k) {
+    if (data[k]) data[k] = String(data[k]).replace(/\D/g, '');
   });
   return data;
 }
@@ -794,7 +837,7 @@ function sfmValidate() {
   // Optional — see note above; format isn't checked either since it's
   // a plain date input (browser already constrains it to a valid date).
 
-  var cell = v('sf_cellNo');
+  var cell = v('sf_cellNo').replace(/\D/g, '');
   if (cell && !/^\d{11}$/.test(cell)) e('sf_cellNo', 'sfe_cellNo', 'Must be exactly 11 digits.');
 
   var wa = v('sf_whatsapp');
@@ -804,7 +847,7 @@ function sfmValidate() {
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
     e('sf_email', 'sfe_email', 'Enter a valid email address.');
 
-  var cnic = v('sf_cnic');
+  var cnic = v('sf_cnic').replace(/\D/g, '');
   if (cnic && !/^\d{13}$/.test(cnic)) {
     e('sf_cnic', 'sfe_cnic', 'CNIC must be exactly 13 digits.');
   } else if (sfmCnicStatus === 'duplicate') {
@@ -973,7 +1016,9 @@ function openStaffFormModal(mode, row) {
 
   document.getElementById('sf_emis').oninput         = sfmOnEmisInput;
   document.getElementById('sf_personalNo').oninput   = sfmOnPersonalNoInput;
-  document.getElementById('sf_cnic').oninput         = sfmOnCnicInput;
+  document.getElementById('sf_cnic').oninput         = function () { formatSfCnicInput(this); sfmOnCnicInput(); };
+  var _cellEl = document.getElementById('sf_cellNo');
+  if (_cellEl) _cellEl.oninput = function () { formatSfCellInput(this); };
   document.getElementById('sf_natureOfJob').onchange = function() {
     toggleRegularizationDate();
     toggleContractFields();

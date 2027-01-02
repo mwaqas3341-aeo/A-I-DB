@@ -158,7 +158,13 @@
    * One combined PDF is downloaded per ticked certificate type.
    */
   async function run(o) {
-    if (!root.PDFLib) { toast('PDF library not loaded — refresh the page and try again.', false); return; }
+    // pdf-lib loads on first use now — fetch it if it is not there yet.
+    try {
+      await window.ensurePdfLib();
+    } catch (e) {
+      toast('PDF library could not be loaded — check your internet connection.', false);
+      return;
+    }
     const types = TYPES[o.kind].filter(t => o.certKeys.includes(t.key));
     if (!types.length) { toast('Tick at least one document type.', false); return; }
     const day = new Date().toISOString().slice(0, 10);
