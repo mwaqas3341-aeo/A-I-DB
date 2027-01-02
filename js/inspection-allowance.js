@@ -1045,6 +1045,8 @@ function iaNumberToWordsPKR(num) {
 // ═══════════════════════════════════════════════════════════════════
 
 async function iaBuildBillPdfBytes(pagesHtml, fitModes) {
+  // Load html2canvas + jsPDF on first use (they are no longer eager).
+  await ensurePdfRenderLibs();
   fitModes = fitModes || pagesHtml.map(() => 'contain');
   const target = document.getElementById('iaPdfRenderTarget');
   if (!target) throw new Error('#iaPdfRenderTarget not found in the page.');
