@@ -444,8 +444,11 @@ async function confirmHrImport() {
   showToast(`Updated ${updated}, added ${inserted}${failed ? `, ${failed} failed` : ''}${skipped ? `, ${skipped} skipped` : ''}.`, failed === 0);
   if (updated + inserted > 0) {
     bootstrap.Modal.getOrCreateInstance(document.getElementById('schoolImportModal')).hide();
-    if (typeof hrSheetDataCache !== 'undefined') delete hrSheetDataCache['Staff'];
-    if (typeof hrStaffFullRows !== 'undefined') hrStaffFullRows = [];
-    if (typeof applyHrFilter === 'function') applyHrFilter();
+    if (typeof hrRefreshSheet === 'function') hrRefreshSheet('Staff'); // keeps filters + page
+    else {
+      if (typeof hrSheetDataCache !== 'undefined') delete hrSheetDataCache['Staff'];
+      if (typeof hrStaffFullRows !== 'undefined') hrStaffFullRows = [];
+      if (typeof applyHrFilter === 'function') applyHrFilter();
+    }
   }
 }

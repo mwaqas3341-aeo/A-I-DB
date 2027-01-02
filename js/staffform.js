@@ -1103,18 +1103,16 @@ function sfmDoSave(data) {
           if (res && res.success) {
             showToast('Staff member added successfully.', 'success');
             closeStaffFormModal();
-            invalidateCache('Staff');
-            if (currentSheetView === 'Staff') applyFilter();
-            else showEmptyState && renderTable && renderTable();
-            if (typeof hrInvalidateCache === 'function') hrInvalidateCache('Staff');
-            if (typeof applyHrFilter === 'function') applyHrFilter();
+            invalidateCache('Staff'); // legacy sheet view cache (kept for safety)
+            if (typeof hrRefreshSheet === 'function') hrRefreshSheet('Staff');
+            else if (typeof applyHrFilter === 'function') applyHrFilter();
           } else {
             showToast('Error: ' + (res && (res.errors ? res.errors.join(', ') : res.error) || 'Unknown error'), 'error');
           }
         } catch (uiErr) {
           closeStaffFormModal();
           try { applyFilter(); } catch (_e) {}
-          showToast('Saved, but the view could not refresh automatically. Please click Apply Filter.', 'warning');
+          showToast('Saved, but the list could not refresh automatically. Please reopen the HR module.', 'warning');
         }
       }).addStaffRow(data, userPayload);
   } else {
@@ -1130,17 +1128,16 @@ function sfmDoSave(data) {
             showToast('Record updated successfully.', 'success');
             if (sfmCurrentRow) Object.assign(sfmCurrentRow, data);
             sfmSwitchToView();
-            invalidateCache(currentSheetView);
-            applyFilter();
-            if (typeof hrInvalidateCache === 'function') hrInvalidateCache('Staff');
-            if (typeof applyHrFilter === 'function') applyHrFilter();
+            invalidateCache(currentSheetView); // legacy sheet view cache (kept for safety)
+            if (typeof hrRefreshSheet === 'function') hrRefreshSheet('Staff', { patchRow: data });
+            else if (typeof applyHrFilter === 'function') applyHrFilter();
           } else {
             showToast('Error: ' + (res && res.error || 'Unknown error'), 'error');
           }
         } catch (uiErr) {
           closeStaffFormModal();
           try { applyFilter(); } catch (_e) {}
-          showToast('Saved, but the view could not refresh automatically. Please click Apply Filter.', 'warning');
+          showToast('Saved, but the list could not refresh automatically. Please reopen the HR module.', 'warning');
         }
       }).updateStaffRow(data, userPayload);
   }
@@ -1317,17 +1314,16 @@ async function tfSubmit() {
         if (res && res.success) {
           showToast(res.message || 'Transfer completed.', 'success');
           closeTransferModal();
-          invalidateCache('Staff');
-          applyFilter();
-          if (typeof hrInvalidateCache === 'function') hrInvalidateCache('Staff');
-          if (typeof applyHrFilter === 'function') applyHrFilter();
+          invalidateCache('Staff'); // legacy sheet view cache (kept for safety)
+          if (typeof hrRefreshSheet === 'function') hrRefreshSheet('Staff', { also: ['Transfer_History'] });
+          else if (typeof applyHrFilter === 'function') applyHrFilter();
         } else {
           showToast('Error: ' + (res && res.error || 'Unknown error'), 'error');
         }
       } catch (uiErr) {
         closeTransferModal();
         try { applyFilter(); } catch (_e) {}
-        showToast('Saved, but the view could not refresh automatically. Please click Apply Filter.', 'warning');
+        showToast('Saved, but the list could not refresh automatically. Please reopen the HR module.', 'warning');
       }
     }).executeTransfer({
       personalNo:     safeVal(transferRowData['PERSONAL NO.']),
@@ -1512,14 +1508,14 @@ async function tiSubmit() {
         if (res && res.success) {
           showToast(res.message || 'Transfer In completed.', 'success');
           closeTransferInModal();
-          if (typeof hrInvalidateCache === 'function') hrInvalidateCache('Staff');
-          if (typeof applyHrFilter === 'function') applyHrFilter();
+          if (typeof hrRefreshSheet === 'function') hrRefreshSheet('Staff');
+          else if (typeof applyHrFilter === 'function') applyHrFilter();
         } else {
           showToast('Error: ' + (res && res.error || 'Unknown error'), 'error');
         }
       } catch (uiErr) {
         closeTransferInModal();
-        showToast('Saved, but the view could not refresh automatically. Please click Apply Filter.', 'warning');
+        showToast('Saved, but the list could not refresh automatically. Please reopen the HR module.', 'warning');
       }
     })
     .executeTransferIn({
@@ -1806,17 +1802,16 @@ async function mtSubmit() {
         if (res && res.success) {
           showToast(res.message || 'Mutual transfer completed.', 'success');
           closeMutualTransferModal();
-          invalidateCache('Staff');
-          applyFilter();
-          if (typeof hrInvalidateCache === 'function') hrInvalidateCache('Staff');
-          if (typeof applyHrFilter === 'function') applyHrFilter();
+          invalidateCache('Staff'); // legacy sheet view cache (kept for safety)
+          if (typeof hrRefreshSheet === 'function') hrRefreshSheet('Staff', { also: ['Transfer_History'] });
+          else if (typeof applyHrFilter === 'function') applyHrFilter();
         } else {
           showToast('Error: ' + ((res && res.error) || 'Unknown error'), 'error');
         }
       } catch (uiErr) {
         closeMutualTransferModal();
         try { applyFilter(); } catch (_e) {}
-        showToast('Saved, but the view could not refresh automatically. Please click Apply Filter.', 'warning');
+        showToast('Saved, but the list could not refresh automatically. Please reopen the HR module.', 'warning');
       }
     })
     .executeMutualTransfer({
@@ -2060,17 +2055,16 @@ async function pmSubmit() {
         if (res && res.success) {
           showToast(res.message || 'Promotion recorded.', 'success');
           closePromotionModal();
-          invalidateCache('Staff');
-          applyFilter();
-          if (typeof hrInvalidateCache === 'function') hrInvalidateCache('Staff');
-          if (typeof applyHrFilter === 'function') applyHrFilter();
+          invalidateCache('Staff'); // legacy sheet view cache (kept for safety)
+          if (typeof hrRefreshSheet === 'function') hrRefreshSheet('Staff');
+          else if (typeof applyHrFilter === 'function') applyHrFilter();
         } else {
           showToast('Error: ' + (res && res.error || 'Unknown error'), 'error');
         }
       } catch (uiErr) {
         closePromotionModal();
         try { applyFilter(); } catch (_e) {}
-        showToast('Saved, but the view could not refresh automatically. Please click Apply Filter.', 'warning');
+        showToast('Saved, but the list could not refresh automatically. Please reopen the HR module.', 'warning');
       }
     }).executePromotion({
       personalNo:         safeVal(promotionRowData['PERSONAL NO.']),

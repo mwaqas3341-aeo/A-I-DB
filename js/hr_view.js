@@ -519,6 +519,9 @@ function clearHrFilters() {
 function applyHrFilter() {
   hrCurrentPage = 1;
   const sheet = hrCurrentSheetView;
+  // Module not open (container absent): nothing to render into — avoids
+  // crashes when a save fires while the HR screen is closed.
+  if (!document.getElementById('hrResultsContainer')) return;
   if (hrSheetDataCache[sheet]) {
     runHrClientFilter(sheet);
   } else {
@@ -1525,9 +1528,8 @@ function _hrCheckAutoRetirement(row) {
 
       // Refresh the underlying list/cache so the record drops out of
       // Active Staff without needing a manual reload.
-      hrInvalidateCache('Staff');
-      hrInvalidateCache('Retirement');
-      if (typeof applyHrFilter === 'function') applyHrFilter();
+      if (typeof hrRefreshSheet === 'function') hrRefreshSheet('Staff', { also: ['Retirement'] });
+      else { hrInvalidateCache('Staff'); hrInvalidateCache('Retirement'); if (typeof applyHrFilter === 'function') applyHrFilter(); }
     })
     .withFailureHandler(() => { /* best-effort background check — stay silent on failure */ })
     .checkAndAutoRetire({ personalNo: pno });
@@ -1927,14 +1929,16 @@ function sfmSubmit() {
   });
 
   document.getElementById('hrStaffFormModal').style.display = 'none';
-  document.getElementById('hrResultsContainer').innerHTML = '<div class="hr-empty-state">Saving to Database…</div>';
+  // Non-destructive: keep the filtered table visible while saving.
+  hrShowToast('Saving…', true);
   const userPayload = typeof currentUser !== 'undefined' ? currentUser : { name: 'Admin' };
 
   if (sfmMode === 'add') {
     google.script.run
       .withSuccessHandler(res => {
         hrShowToast(res.success ? (res.message || 'Added successfully.') : (res.errors ? res.errors.join(', ') : res.error), res.success);
-        hrInvalidateCache('Staff'); applyHrFilter();
+        if (typeof hrRefreshSheet === 'function') hrRefreshSheet('Staff');
+        else { hrInvalidateCache('Staff'); applyHrFilter(); }
       })
       .withFailureHandler(err => hrShowToast('Save failed: ' + err.message, false))
       .addStaffRow(data, userPayload);
@@ -1942,7 +1946,8 @@ function sfmSubmit() {
     google.script.run
       .withSuccessHandler(res => {
         hrShowToast(res.success ? 'Record updated successfully.' : (res.error || 'Update failed.'), res.success);
-        hrInvalidateCache('Staff'); applyHrFilter();
+        if (typeof hrRefreshSheet === 'function') hrRefreshSheet('Staff', { patchRow: data });
+        else { hrInvalidateCache('Staff'); applyHrFilter(); }
       })
       .withFailureHandler(err => hrShowToast('Update failed: ' + err.message, false))
       .updateStaffRow(data, userPayload);
@@ -2024,12 +2029,13 @@ function submitHrTransfer() {
   if (!confirm('Confirm transfer of "' + hrTransferRow['NAME OF TEACHER'] + '" to EMIS ' + emis + '?\nNotification: ' + notif + '\nJoining Date: ' + date)) return;
 
   document.getElementById('hrTransferModal').style.display = 'none';
-  document.getElementById('hrResultsContainer').innerHTML  = '<div class="hr-empty-state">Processing Transfer…</div>';
+  hrShowToast('Processing transfer…', true);
   const userPayload = typeof currentUser !== 'undefined' ? currentUser : { name:'Admin' };
   google.script.run
     .withSuccessHandler(res => {
       hrShowToast(res.success ? (res.message || 'Transfer completed.') : (res.error || 'Failed.'), res.success);
-      hrInvalidateCache('Staff'); applyHrFilter();
+      if (typeof hrRefreshSheet === 'function') hrRefreshSheet('Staff', { also: ['Transfer_History'] });
+      else { hrInvalidateCache('Staff'); applyHrFilter(); }
     })
     .withFailureHandler(err => hrShowToast('Transfer failed: ' + err.message, false))
     .executeTransfer({ personalNo: hrTransferRow['PERSONAL NO.'], rowNum: hrTransferRow._row,
@@ -2119,12 +2125,13 @@ function submitHrPromotion() {
   if (!ok) return;
 
   document.getElementById('hrPromotionModal').style.display = 'none';
-  document.getElementById('hrResultsContainer').innerHTML = '<div class="hr-empty-state">Processing Promotion…</div>';
+  hrShowToast('Recording promotion…', true);
   const userPayload = typeof currentUser !== 'undefined' ? currentUser : { name:'Admin' };
   google.script.run
     .withSuccessHandler(res => {
       hrShowToast(res.success ? (res.message || 'Promotion recorded.') : (res.error || 'Failed.'), res.success);
-      hrInvalidateCache('Staff'); applyHrFilter();
+      if (typeof hrRefreshSheet === 'function') hrRefreshSheet('Staff');
+      else { hrInvalidateCache('Staff'); applyHrFilter(); }
     })
     .withFailureHandler(err => hrShowToast('Promotion failed: ' + err.message, false))
     .executePromotion({
@@ -2187,14 +2194,13 @@ function submitSeparation(actionType, row) {
   if (!confirm('Confirm ' + actionType + ' for ' + row['NAME OF TEACHER'] + '?\nRecord will be moved out of Active Staff.')) return;
 
   document.getElementById('hrActionModal').style.display = 'none';
-  document.getElementById('hrResultsContainer').innerHTML = '<div class="hr-empty-state">Processing…</div>';
+  hrShowToast('Processing ' + actionType + '…', true);
   const userPayload = typeof currentUser !== 'undefined' ? currentUser : { name:'Admin' };
   google.script.run
     .withSuccessHandler(res => {
       hrShowToast(res.success ? (res.message || 'Action completed.') : (res.errors ? res.errors.join(', ') : res.error), res.success);
-      hrInvalidateCache('Staff');
-      hrInvalidateCache(res.targetSheet || '');
-      applyHrFilter();
+      if (typeof hrRefreshSheet === 'function') hrRefreshSheet('Staff', { also: res.targetSheet ? [res.targetSheet] : [] });
+      else { hrInvalidateCache('Staff'); hrInvalidateCache(res.targetSheet || ''); applyHrFilter(); }
     })
     .withFailureHandler(err => hrShowToast('Action failed: ' + err.message, false))
     .executeStaffAction({ personalNo: row['PERSONAL NO.'], actionType, effectiveDate: effDate ? _fromDateInput(effDate) : '', notificationNo: notif }, userPayload);
@@ -2245,14 +2251,13 @@ function submitEndContract(row) {
   if (!confirm('End contract for ' + row['NAME OF TEACHER'] + '?\nThey will be moved to Contract Ended Employees.')) return;
 
   document.getElementById('hrActionModal').style.display = 'none';
-  document.getElementById('hrResultsContainer').innerHTML = '<div class="hr-empty-state">Processing…</div>';
+  hrShowToast('Ending contract…', true);
   const userPayload = typeof currentUser !== 'undefined' ? currentUser : { name:'Admin' };
   google.script.run
     .withSuccessHandler(res => {
       hrShowToast(res.success ? (res.message || 'Contract ended.') : (res.message || 'Failed.'), res.success);
-      hrInvalidateCache('Staff');
-      hrInvalidateCache('ContractEnded');
-      applyHrFilter();
+      if (typeof hrRefreshSheet === 'function') hrRefreshSheet('Staff', { also: ['ContractEnded'] });
+      else { hrInvalidateCache('Staff'); hrInvalidateCache('ContractEnded'); applyHrFilter(); }
       if (typeof refreshHrDashboardCounts === 'function') refreshHrDashboardCounts();
     })
     .withFailureHandler(err => hrShowToast('Action failed: ' + err.message, false))
@@ -2396,14 +2401,13 @@ function submitRenewContract() {
   if (!confirm('Renew contract for ' + row['NAME OF TEACHER'] + ' and reactivate at the selected school?')) return;
 
   document.getElementById('hrActionModal').style.display = 'none';
-  document.getElementById('hrResultsContainer').innerHTML = '<div class="hr-empty-state">Processing…</div>';
+  hrShowToast('Renewing contract…', true);
   const userPayload = typeof currentUser !== 'undefined' ? currentUser : { name:'Admin' };
   google.script.run
     .withSuccessHandler(res => {
       hrShowToast(res.success ? (res.message || 'Contract renewed.') : (res.message || 'Failed.'), res.success);
-      hrInvalidateCache('ContractEnded');
-      hrInvalidateCache('Staff');
-      applyHrFilter();
+      if (typeof hrRefreshSheet === 'function') hrRefreshSheet(hrCurrentSheetView, { also: ['Staff', 'ContractEnded'] });
+      else { hrInvalidateCache('ContractEnded'); hrInvalidateCache('Staff'); applyHrFilter(); }
       if (typeof refreshHrDashboardCounts === 'function') refreshHrDashboardCounts();
     })
     .withFailureHandler(err => hrShowToast('Renewal failed: ' + err.message, false))
@@ -2415,12 +2419,13 @@ function submitRenewContract() {
 // ──────────────────────────────────────────────────────────────────
 function confirmDeleteHrRow(row) {
   if (!confirm('Delete ' + (row['NAME OF TEACHER']||'this record') + '?\nWill be archived in Deleted_Archive.')) return;
-  document.getElementById('hrResultsContainer').innerHTML = '<div class="hr-empty-state">Deleting…</div>';
+  hrShowToast('Archiving record…', true);
   const userPayload = typeof currentUser !== 'undefined' ? currentUser : { name:'Admin' };
   google.script.run
     .withSuccessHandler(res => {
       hrShowToast(res.success ? (res.message||'Archived.') : (res.error||'Failed.'), res.success);
-      hrInvalidateCache('Staff'); hrInvalidateCache('Deleted_Archive'); applyHrFilter();
+      if (typeof hrRefreshSheet === 'function') hrRefreshSheet(hrCurrentSheetView, { also: ['Staff', 'Deleted_Archive'] });
+      else { hrInvalidateCache('Staff'); hrInvalidateCache('Deleted_Archive'); applyHrFilter(); }
     })
     .withFailureHandler(err => hrShowToast('Delete failed: ' + err.message, false))
     .deleteStaffRow(row['PERSONAL NO.'], userPayload);
@@ -2437,13 +2442,12 @@ function revertHrRow(row) {
       '(' + (row['Assigned School'] || '—') + ') and move them back into the Awaiting Posting list.\n\n' +
       'This action will be recorded in history.';
     if (!confirm(msg)) return;
-    document.getElementById('hrResultsContainer').innerHTML = '<div class="hr-empty-state">Reverting…</div>';
+    hrShowToast('Reverting…', true);
     google.script.run
       .withSuccessHandler(res => {
         hrShowToast(res.success ? (res.message || 'Reverted.') : (res.message || res.error || 'Failed.'), res.success);
-        hrInvalidateCache('AwaitingPosting_History');
-        hrInvalidateCache('Staff');
-        applyHrFilter();
+        if (typeof hrRefreshSheet === 'function') hrRefreshSheet(hrCurrentSheetView, { also: ['Staff', 'AwaitingPosting'] });
+        else { hrInvalidateCache('AwaitingPosting_History'); hrInvalidateCache('Staff'); applyHrFilter(); }
         if (typeof refreshHrDashboardCounts === 'function') refreshHrDashboardCounts();
       })
       .withFailureHandler(err => hrShowToast('Revert failed: ' + err.message, false))
@@ -2459,14 +2463,13 @@ function revertHrRow(row) {
   }
 
   if (!confirm(msg)) return;
-  document.getElementById('hrResultsContainer').innerHTML = '<div class="hr-empty-state">Reverting…</div>';
+  hrShowToast('Reverting…', true);
   const userPayload = typeof currentUser !== 'undefined' ? currentUser : { name: 'Admin' };
   google.script.run
     .withSuccessHandler(res => {
       hrShowToast(res.success ? (res.message || 'Reverted.') : (res.error || 'Failed.'), res.success);
-      hrInvalidateCache(hrCurrentSheetView);
-      hrInvalidateCache('Staff');
-      applyHrFilter();
+      if (typeof hrRefreshSheet === 'function') hrRefreshSheet(hrCurrentSheetView, { also: ['Staff'] });
+      else { hrInvalidateCache(hrCurrentSheetView); hrInvalidateCache('Staff'); applyHrFilter(); }
     })
     .withFailureHandler(err => hrShowToast('Revert failed: ' + err.message, false))
     .revertToActiveStaff({ personalNo: pno, sourceSheetName: hrCurrentSheetView, rowNum: row._row }, userPayload);
@@ -2480,6 +2483,54 @@ function hrInvalidateCache(sheetName) {
     delete hrSheetDataCache[sheetName];
     if (sheetName === 'Staff') hrStaffFullRows = [];
   }
+}
+
+// ──────────────────────────────────────────────────────────────────
+//  NON-DESTRUCTIVE POST-SAVE REFRESH
+//  After any save/update the visible list must show the change
+//  immediately WITHOUT wiping the table into a "Processing…" state
+//  and WITHOUT resetting the user's filters or page. Refetches the
+//  sheet in the background and re-runs the client filter, which reads
+//  the LIVE filter inputs (filters preserved) and keeps hrCurrentPage
+//  (renderHrTable clamps it if the filtered set shrank).
+// ──────────────────────────────────────────────────────────────────
+function hrRefreshSheet(sheetName, opts) {
+  opts = opts || {};
+  hrInvalidateCache(sheetName);
+  (opts.also || []).forEach(s => hrInvalidateCache(s));
+  const container = document.getElementById('hrResultsContainer');
+  // Named sheet not on screen (or module closed): its fresh copy loads
+  // on next entry — nothing to repaint right now.
+  if (!container || hrCurrentSheetView !== sheetName) return;
+  const userPayload = typeof currentUser !== 'undefined' ? currentUser : null;
+
+  // Optimistic in-place patch: edit saves send header-keyed fields plus
+  // _row, so the visible row shows the change instantly, before the
+  // authoritative refetch lands.
+  if (opts.patchRow && opts.patchRow._row && hrSheetDataCache[sheetName]) {
+    const cached = hrSheetDataCache[sheetName].rows.find(r => r._row === opts.patchRow._row);
+    if (cached) {
+      Object.keys(opts.patchRow).forEach(k => {
+        if (k !== '_row' && k !== '_searchBlob') cached[k] = opts.patchRow[k];
+      });
+      cached._searchBlob = hrSheetDataCache[sheetName].headers
+        .map(h => cached[h] || '').join(' ').toLowerCase();
+      runHrClientFilter(sheetName);
+    }
+  }
+
+  google.script.run
+    .withSuccessHandler(res => {
+      if (hrCurrentSheetView !== sheetName) return; // user navigated away meanwhile
+      if (res && res.error) { hrShowToast('Refresh failed: ' + res.error, false); return; }
+      const headers = res.headers || [], rows = res.rows || [];
+      rows.forEach(r => { r._searchBlob = headers.map(h => r[h] || '').join(' ').toLowerCase(); });
+      hrSheetDataCache[sheetName] = { headers: headers, rows: rows };
+      if (sheetName === 'Staff') hrStaffFullRows = rows;
+      runHrClientFilter(sheetName); // filters + page preserved
+    })
+    .withFailureHandler(err => hrShowToast('Could not refresh the list: ' + err.message, false))
+    .loadSheetForClient(sheetName, userPayload);
 }
 
 function hrShowToast(msg, ok) {
