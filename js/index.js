@@ -195,8 +195,14 @@ function enterApp(user) {
   document.getElementById('navAvatar').textContent      = user.name.substring(0, 2).toUpperCase();
   revealAuthGate('appWrapper');
 
-  if (String(user.role).toLowerCase() === 'admin')
-    document.getElementById('navAdminBtn').style.display = 'block';
+  // ALWAYS set both branches: this button is plain DOM state, and its old
+  // value must never leak across logins. Previously it was only ever set
+  // to 'block' for admins, so when an admin logged in on a shared browser,
+  // logged out, and a non-admin logged in next, the Admin Panel stayed
+  // visible until a full page refresh (which restored the HTML default of
+  // display:none). See also doLogout() and _refreshCurrentUserFromDb().
+  document.getElementById('navAdminBtn').style.display =
+    String(user.role).toLowerCase() === 'admin' ? 'block' : 'none';
 
   applyNonAeoLayout(user);
   loadKPIs();
@@ -206,18 +212,26 @@ function enterApp(user) {
   // login/refresh and was no longer wanted.
 
   const startRoute = location.hash ? location.hash.slice(1) : 'home';
-  history.pushState({ route: 'home' }, '', '#home');
+  // Replace — not push — the first history entry: it must BE the route the
+  // user landed on. The old code always pushed '#home' underneath, so
+  // pressing Back from a shared deep link first hopped to a phantom home
+  // page instead of leaving the app.
   if (startRoute.startsWith('route:') && isNonAeoUser()) {
+    history.replaceState({ route: 'home' }, '', '#home');
     // admin-configured card functions are not available to Dy DEO / DEO / CEO
   } else if (startRoute.startsWith('route:')) {
     // Admin-configured Dashboard Card opened via a fresh/new-tab hash —
     // run its function once; not added to the back/forward-aware
     // ROUTES map since the function name is arbitrary admin config,
     // not a fixed app route.
+    history.replaceState({ route: 'home' }, '', '#' + startRoute);
     const fnName = decodeURIComponent(startRoute.slice(6));
     setTimeout(() => { if (typeof window[fnName] === 'function') window[fnName](); }, 300);
-  } else if (startRoute !== 'home') {
-    navigateTo(startRoute, true);
+  } else if (startRoute !== 'home' && typeof ROUTES !== 'undefined' && ROUTES[startRoute]) {
+    history.replaceState({ route: startRoute }, '', '#' + startRoute);
+    navigateTo(startRoute, false); // URL is already correct — never push a duplicate
+  } else {
+    history.replaceState({ route: 'home' }, '', '#home');
   }
 }
 
@@ -315,6 +329,10 @@ async function _refreshCurrentUserFromDb(userId) {
     localStorage.setItem(CONFIG.SESSION_KEY, JSON.stringify(currentUser));
     localStorage.setItem('userMarkaz', currentUser.markaz || 'All');
     applyNonAeoLayout(currentUser);
+    // Role can change server-side while the user is logged in (promoted
+    // or demoted by an admin) — re-apply admin chrome from the FRESH role.
+    document.getElementById('navAdminBtn').style.display =
+      String(currentUser.role || '').toLowerCase() === 'admin' ? 'block' : 'none';
   } catch (e) { /* non-fatal — cached snapshot already loaded the app */ }
 }
 
@@ -323,6 +341,10 @@ function doLogout() {
   currentUser = null;
   localStorage.removeItem('userMarkaz');
   localStorage.removeItem(CONFIG.SESSION_KEY);
+
+  // Hide role-gated chrome immediately — it used to stay visible for the
+  // NEXT user who logged in on the same browser (see enterApp).
+  document.getElementById('navAdminBtn').style.display = 'none';
 
   // ── Clear jurisdiction on logout ───────────────
   clearJurisdiction();
@@ -784,6 +806,32 @@ function topNavLinkClick(e, routeKey) {
   return false;
 }
 
+// ── Edit-form modals in browser history ─────────────────────────────
+// Opening a school edit form pushes a {modal} history entry; pressing
+// Back then CLOSES the form (site-like behaviour) instead of dumping the
+// user out of the module with a half-filled form. Closing the form any
+// other way (Save / Cancel / X) pops that entry via history.back(), so
+// Back never feels "dead". _formModalNeedsPop prevents the popstate-driven
+// close from triggering a second history.back().
+window._formModalNeedsPop = false;
+let _formModalDepth = 0;
+function formModalOpened(key) {
+  _formModalDepth++;
+  window._formModalNeedsPop = true;
+  try { history.pushState({ modal: key }, '', location.href); } catch (e) {}
+}
+function formModalClosedViaUi() {
+  if (_formModalDepth > 0) _formModalDepth--;
+  if (window._formModalNeedsPop) {
+    window._formModalNeedsPop = false;
+    try { history.back(); } catch (e) {}
+  }
+}
+function closeOpenFormModals() {
+  try { if (typeof pubModal  !== 'undefined' && pubModal)  pubModal.hide();  } catch (e) {}
+  try { if (typeof privModal !== 'undefined' && privModal) privModal.hide(); } catch (e) {}
+}
+
 window.addEventListener('popstate', e => {
   if (!e.state || e.state.page === 'login') {
     if (currentUser) {
@@ -794,6 +842,14 @@ window.addEventListener('popstate', e => {
     return;
   }
   if (!currentUser) return;
+  // A {modal} history entry means the user pressed Back while an edit
+  // form was open: just close the form and stay on the current module.
+  if (e.state.modal) {
+    _formModalDepth = Math.max(0, _formModalDepth - 1);
+    window._formModalNeedsPop = false;
+    closeOpenFormModals();
+    return;
+  }
   const routeKey = e.state.route || 'home';
   navigateTo(routeKey, false);
 });
