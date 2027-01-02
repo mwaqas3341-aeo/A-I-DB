@@ -6,7 +6,7 @@
 //  No changes needed to any other JS file.
 //
 //  LOAD ORDER in index.html (before all other scripts):
-//    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+//    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.121.0/dist/umd/supabase.js" integrity="..." crossorigin="anonymous"></script>
 //    <script src="config.js"></script>
 //    <script src="js/api.js"></script>   ← this file
 // =====================================================================
@@ -1208,6 +1208,7 @@ function _coerceNumericColumns(dbRow) {
 async function apiCall(action, payload) {
   const user = _getUser();
 
+  try {
   switch (action) {
 
     // ── AUTH ──────────────────────────────────────────────────────────
@@ -4816,6 +4817,19 @@ function _hierarchyScopeDbFields(p) {
     default:
       console.warn(`[api.js] Unknown action: "${action}"`);
       return { success: false, message: `Unknown API action: "${action}"` };
+  }
+
+  } catch (e) {
+    // ── Failure contract ─────────────────────────────────────────────
+    // apiCall NEVER rejects. An unexpected error still resolves with
+    // BOTH result shapes set (success:false AND error), so:
+    //   • google.script.run success handlers that check res.success or
+    //     res.error take their normal failure branch, and
+    //   • direct `await apiCall(...)` callers no longer crash with an
+    //     unhandled rejection (previously: stuck spinner, silent death).
+    const msg = (e && e.message) ? e.message : 'Unexpected server error.';
+    console.error('[apiCall:' + action + ']', e);
+    return { success: false, error: msg, message: msg };
   }
 }
 

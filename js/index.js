@@ -359,6 +359,40 @@ function doLogout() {
   window._hrEmisMismatchRows = null;
   // ──────────────────────────────────────────────
 
+  // ── Clear user-scoped module caches (cross-account safety) ─────────
+  // cache-service and perf-cache clear themselves via their own doLogout
+  // hooks; these raw module caches do NOT. They hold the previous
+  // user's fetched rows (e.g. an admin's jurisdiction-wide HR cache
+  // stays warm) and would be served to the NEXT user logging in on the
+  // same browser without a refetch — a data leak on shared computers.
+  try {
+    sheetDataCache     = {};  // core.js sheet rows
+    filteredResults    = [];
+    currentHeaders     = [];
+    currentPage        = 1;
+    hrSheetDataCache   = {};  // hr_view.js sheet rows
+    hrStaffFullRows    = [];
+    hrFilteredResults  = [];
+    hrCurrentHeaders   = [];
+    hrSchoolCache      = [];
+    hrSubjectCache     = [];
+    hrSubjectCacheLoaded = false;
+    hrCurrentSheetView = 'Staff';
+    hrCurrentPage      = 1;
+    pubData            = [];  // public_schools.js
+    pubHeaders         = [];
+    pubFilteredCache   = [];
+    pubDataLoaded      = false;
+    pubSchoolHierarchy = [];
+    privData           = [];  // private_schools.js
+    privHeaders        = [];
+    privFilteredCache  = [];
+    privDataLoaded     = false;
+    privSchoolHierarchy = [];
+    _adminVerifyCache  = { userId: null, isAdmin: false, at: 0 }; // api.js admin-role TTL cache
+  } catch (_e) { /* a missing global must never block logout */ }
+  // ──────────────────────────────────────────────
+
   document.getElementById('pass').value = '';
   revealAuthGate('loginView');
   history.replaceState(null, '', location.pathname);

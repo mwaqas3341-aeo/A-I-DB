@@ -214,6 +214,9 @@
     if (root.ExcelJS) return Promise.resolve(root.ExcelJS);
     return new Promise((resolve, reject) => {
       const s = document.createElement('script');
+      // SRI: refuse to run if the CDN file's bytes differ from the pinned hash.
+      s.integrity = 'sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz';
+      s.crossOrigin = 'anonymous';
       s.src = EXCELJS_URL; s.async = true;
       s.onload = () => root.ExcelJS ? resolve(root.ExcelJS) : reject(new Error('ExcelJS failed to initialise'));
       s.onerror = () => reject(new Error('Could not load the Excel library. Check your internet connection.'));
