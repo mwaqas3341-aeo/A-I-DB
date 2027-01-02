@@ -44,6 +44,8 @@ let _psMatches = new Map(); // source_row_id -> pepris_matches row
 let _psCandidates = [];     // portal schools, for matching
 let _psBusy = false;
 let _psProbe = [];          // last probe report from the pepris-fetch Edge Function
+let _psGateTries = 0;       // admin-gate fallback poll counter (declared up here:
+                            // peprisAdminGate() runs at load and must not touch a `let` in its TDZ)
 
 // ── helpers ────────────────────────────────────────────────────────────────
 function _psIsAdmin() {
@@ -621,7 +623,32 @@ function peprisExportRun() {
 }
 
 // Show the button only to admins — hidden, not merely disabled.
-document.addEventListener('DOMContentLoaded', () => {
+//
+// This CANNOT be decided once at page load. `currentUser` is filled in by
+// enterApp() in js/index.js, which runs only after Supabase has restored the
+// session asynchronously — always later than DOMContentLoaded. An earlier
+// version checked here once, so every real admin looked like a non-admin and
+// the button stayed hidden permanently. Instead: start hidden, and let the
+// auth lifecycle call peprisAdminGate() whenever the user is (dis)confirmed.
+function peprisAdminGate() {
   const btn = document.getElementById('btnPeprisSync');
-  if (btn && !_psIsAdmin()) btn.style.display = 'none';
-});
+  if (btn) btn.style.display = _psIsAdmin() ? '' : 'none';
+  _psGateWatch();
+  return btn;
+}
+peprisAdminGate();   // runs at script load, when nobody is known yet -> hidden
+
+// Bounded fallback for the auth hooks in js/index.js. enterApp() calls
+// peprisAdminGate() directly, but if a future code path ever sets currentUser
+// without going through it, this still reveals the button instead of leaving an
+// admin staring at a missing feature. Stops as soon as a user is known.
+// (_psGateTries is declared with the other module state, above.)
+function _psGateWatch() {
+  if (typeof currentUser !== 'undefined' && currentUser) return;   // settled
+  if (_psGateTries++ >= 30) return;                                 // ~30s, then give up
+  setTimeout(() => {
+    const b = document.getElementById('btnPeprisSync');
+    if (b) b.style.display = _psIsAdmin() ? '' : 'none';
+    _psGateWatch();                                                 // keep polling until a user appears
+  }, 1000);
+}

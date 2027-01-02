@@ -2017,13 +2017,6 @@
           </div>
           <div id="ps_jurNote" style="font-size:.72rem;color:var(--t3);margin-bottom:12px"></div>
 
-          <div style="font-size:.78rem;margin-bottom:6px"><b>1.</b> Open the public PEPRIS list
-            <code style="font-size:.72rem">pepris.pesrp.edu.pk/parent_corner</code>, choose the same District and Tehsil,
-            then either paste the table here or upload the file you saved from it.</div>
-          <textarea id="ps_paste" rows="6" placeholder="School name&#9;Registration Number&#9;School Level&#9;…&#10;paste the rows here"
-            style="width:100%;font-size:.74rem;font-family:monospace;border:1px solid var(--b0);border-radius:6px;padding:8px"></textarea>
-          <input type="file" id="ps_file" accept=".csv,.txt,.xls,.xlsx" style="font-size:.76rem;margin-top:6px">
-
           <div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">
             <button class="btn-export-tbl" style="font-size:.74rem" onclick="peprisDiagnose()">
               <i class="bi bi-stethoscope"></i> Check PEPRIS connection
@@ -2033,6 +2026,14 @@
           </div>
           <div id="ps_report" style="display:none;margin-top:10px;border:1px solid var(--b0);border-radius:6px;
                padding:8px;background:var(--s0,#fff);overflow-x:auto"></div>
+
+          <div style="font-size:.78rem;margin-bottom:6px"><b>1.</b> Open the public PEPRIS list
+            <code style="font-size:.72rem">pepris.pesrp.edu.pk/parent_corner</code>, choose the same District and Tehsil,
+            then either paste the table here or upload the file you saved from it.</div>
+          <textarea id="ps_paste" rows="6" placeholder="School name&#9;Registration Number&#9;School Level&#9;…&#10;paste the rows here"
+            style="width:100%;font-size:.74rem;font-family:monospace;border:1px solid var(--b0);border-radius:6px;padding:8px"></textarea>
+          <input type="file" id="ps_file" accept=".csv,.txt,.xls,.xlsx" style="font-size:.76rem;margin-top:6px">
+
         </div>
 
         <!-- STEP 2 — progress -->
