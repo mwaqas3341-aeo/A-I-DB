@@ -183,6 +183,7 @@ function doLogin() {
 // ─── Enter app — shared by fresh login and session restore ────────
 function enterApp(user) {
   currentUser = user;
+  if (typeof peprisAdminGate === 'function') peprisAdminGate();   // PEPRIS toolbar button: admins only
   localStorage.setItem('userMarkaz', user.markaz || 'All');
 
   // ── Save jurisdiction so enrollment.html can read it ──────────
@@ -286,6 +287,7 @@ window.addEventListener('storage', (e) => {
   if (e.newValue === null) {
     // Another tab logged out.
     currentUser = null;
+    if (typeof peprisAdminGate === 'function') peprisAdminGate();   // PEPRIS toolbar button: admins only
     revealAuthGate('loginView');
     if (typeof showToast === 'function') showToast('You were logged out in another tab.', false);
     return;
@@ -333,12 +335,15 @@ async function _refreshCurrentUserFromDb(userId) {
     // or demoted by an admin) — re-apply admin chrome from the FRESH role.
     document.getElementById('navAdminBtn').style.display =
       String(currentUser.role || '').toLowerCase() === 'admin' ? 'block' : 'none';
+    // Same reasoning for the PEPRIS toolbar button (js/pepris-sync.js).
+    if (typeof peprisAdminGate === 'function') peprisAdminGate();
   } catch (e) { /* non-fatal — cached snapshot already loaded the app */ }
 }
 
 // ─── Logout ───────────────────────────────────────
 function doLogout() {
   currentUser = null;
+  if (typeof peprisAdminGate === 'function') peprisAdminGate();   // PEPRIS toolbar button: admins only
   localStorage.removeItem('userMarkaz');
   localStorage.removeItem(CONFIG.SESSION_KEY);
 
@@ -836,6 +841,7 @@ window.addEventListener('popstate', e => {
   if (!e.state || e.state.page === 'login') {
     if (currentUser) {
       currentUser = null;
+      if (typeof peprisAdminGate === 'function') peprisAdminGate();   // PEPRIS toolbar button: admins only
       document.getElementById('appWrapper').style.display = 'none';
       document.getElementById('loginView').style.display  = 'flex';
     }
