@@ -160,7 +160,7 @@
       return;
     }
 
-    console.log('[preloader] 🚀 Starting throttled preload for', user.name);
+    console.log('[preloader] 🚀 Starting throttled preload (no user name logged: PII).');
     _createBar();
     _setBar(5);
 

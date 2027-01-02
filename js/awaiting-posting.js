@@ -344,7 +344,7 @@ function apSearchAssignSchool() {
         }
         if (matches.length === 1) { apSelectAssignSchool(matches[0].emis, matches[0].school_name || ''); return; }
         resultsEl.innerHTML = matches.map(s => `
-          <div class="ap-school-result" onclick="apSelectAssignSchool('${s.emis}', '${escHtmlAp(s.school_name || '').replace(/'/g, "\\'")}')">
+          <div class="ap-school-result" onclick="apSelectAssignSchool('${s.emis}', '${jsAttr(s.school_name || '')}')">
             <strong>${escHtmlAp(s.school_name || '')}</strong>
             <span style="color:var(--t3);font-size:.78rem"> — EMIS ${escHtmlAp(s.emis || '')} · ${escHtmlAp(s.tehsil || '')}, ${escHtmlAp(s.district || '')}</span>
           </div>`).join('');
@@ -425,5 +425,5 @@ function apConfirmAssign() {
 
 function escHtmlAp(str) {
   if (!str) return '';
-  return str.toString().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  return str.toString().replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
 }

@@ -149,17 +149,17 @@ function loadTehsilBudgetConfig() {
   tbody.innerHTML = '<tr><td colspan="4" style="padding:20px;text-align:center;color:var(--t3)"><span class="spinner-border spinner-border-sm"></span> Loading…</td></tr>';
   google.script.run
     .withSuccessHandler(res => {
-      if (!res.success) { tbody.innerHTML = `<tr><td colspan="4" style="padding:14px;color:var(--bad)">${res.message || 'Load failed.'}</td></tr>`; return; }
+      if (!res.success) { tbody.innerHTML = `<tr><td colspan="4" style="padding:14px;color:var(--bad)">${_spEsc(res.message) || 'Load failed.'}</td></tr>`; return; }
       if (!res.data.length) { tbody.innerHTML = '<tr><td colspan="4" style="padding:14px;color:var(--t3)">No tehsil/wing combinations found yet.</td></tr>'; return; }
       tbody.innerHTML = res.data.map(row => {
         const isCollective = row.budget_type === 'collective';
         const changed = row.updated_at ? new Date(row.updated_at).toLocaleDateString() : '—';
         return `<tr>
-          <td style="padding:8px;font-weight:600">${row.tehsil}</td>
-          <td style="padding:8px">${row.wing}</td>
+          <td style="padding:8px;font-weight:600">${_spEsc(row.tehsil)}</td>
+          <td style="padding:8px">${_spEsc(row.wing)}</td>
           <td style="padding:8px">
             <select style="height:34px;border:1px solid var(--b0);border-radius:6px;padding:0 8px;font-size:.82rem"
-              onchange="setTehsilBudgetTypeAdmin('${row.tehsil.replace(/'/g,"\\'")}', '${row.wing}', this.value)">
+              onchange="setTehsilBudgetTypeAdmin('${_jsAttr(row.tehsil)}', '${_jsAttr(row.wing)}', this.value)">
               <option value="individual" ${!isCollective ? 'selected' : ''}>Individual (self-serve)</option>
               <option value="collective" ${isCollective ? 'selected' : ''}>Collective (TR-prepared)</option>
             </select>
@@ -168,7 +168,7 @@ function loadTehsilBudgetConfig() {
         </tr>`;
       }).join('');
     })
-    .withFailureHandler(err => { tbody.innerHTML = `<tr><td colspan="4" style="padding:14px;color:var(--bad)">Error: ${err.message}</td></tr>`; })
+    .withFailureHandler(err => { tbody.innerHTML = `<tr><td colspan="4" style="padding:14px;color:var(--bad)">Error: ${_spEsc(err.message)}</td></tr>`; })
     .listTehsilBudgetConfig();
 }
 
@@ -187,19 +187,19 @@ function loadTehsilRepsAdmin() {
   tbody.innerHTML = '<tr><td colspan="6" style="padding:20px;text-align:center;color:var(--t3)"><span class="spinner-border spinner-border-sm"></span> Loading…</td></tr>';
   google.script.run
     .withSuccessHandler(res => {
-      if (!res.success) { tbody.innerHTML = `<tr><td colspan="6" style="padding:14px;color:var(--bad)">${res.message || 'Load failed.'}</td></tr>`; return; }
+      if (!res.success) { tbody.innerHTML = `<tr><td colspan="6" style="padding:14px;color:var(--bad)">${_spEsc(res.message) || 'Load failed.'}</td></tr>`; return; }
       if (!res.data.length) { tbody.innerHTML = '<tr><td colspan="6" style="padding:14px;color:var(--t3)">No Tehsil Representatives assigned yet — use the "Is this person a Tehsil Representative?" toggle in User Management.</td></tr>'; return; }
       tbody.innerHTML = res.data.map(row => `
         <tr>
-          <td style="padding:8px">${row.app_users?.name || '—'}</td>
-          <td style="padding:8px">${row.app_users?.personal_no || '—'}</td>
-          <td style="padding:8px">${row.tehsil}</td>
-          <td style="padding:8px">${row.wing}</td>
+          <td style="padding:8px">${_spEsc(row.app_users?.name) || '—'}</td>
+          <td style="padding:8px">${_spEsc(row.app_users?.personal_no) || '—'}</td>
+          <td style="padding:8px">${_spEsc(row.tehsil)}</td>
+          <td style="padding:8px">${_spEsc(row.wing)}</td>
           <td style="padding:8px;color:var(--t3);font-size:.8rem">${row.assigned_at ? new Date(row.assigned_at).toLocaleDateString() : '—'}</td>
           <td style="padding:8px"><button class="btn-icon-del" onclick="removeTehsilRepAdmin(${row.id})" title="Remove"><i class="bi bi-trash3-fill"></i></button></td>
         </tr>`).join('');
     })
-    .withFailureHandler(err => { tbody.innerHTML = `<tr><td colspan="6" style="padding:14px;color:var(--bad)">Error: ${err.message}</td></tr>`; })
+    .withFailureHandler(err => { tbody.innerHTML = `<tr><td colspan="6" style="padding:14px;color:var(--bad)">Error: ${_spEsc(err.message)}</td></tr>`; })
     .listTehsilReps();
 }
 
@@ -271,9 +271,9 @@ function renderGeneralTable(kind, headers, data) {
     <tr>
       <td style="display:flex;gap:4px">
         <button class="tbl-btn btn-edit" style="border-color:#b45309;color:#b45309;background:#fffbeb"
-          onclick="editGeneralListRow('${kind}','${row._id}')"><i class="bi bi-pencil"></i></button>
+          onclick="editGeneralListRow('${_jsAttr(kind)}','${_jsAttr(row._id)}')"><i class="bi bi-pencil"></i></button>
         <button class="tbl-btn" style="border-color:var(--bad);color:var(--bad);background:var(--bad-bg)"
-          onclick="confirmDeleteGeneralRow('${kind}','${row._id}')"><i class="bi bi-trash"></i></button>
+          onclick="confirmDeleteGeneralRow('${_jsAttr(kind)}','${_jsAttr(row._id)}')"><i class="bi bi-trash"></i></button>
       </td>
       <td style="font-weight:700;color:var(--t1)">${escHtml(row['Name'])}</td>
       ${showOrderCol ? `<td>${row['Display Order']}</td>` : ''}
@@ -407,7 +407,7 @@ function populateStaticDropdowns() {
     if (!el) return;
     const existing = el.value;
     el.innerHTML = `<option value="">Select</option>` +
-      items.map(v => `<option value="${v}">${v}</option>`).join('');
+      items.map(v => `<option value="${_spEsc(v)}">${_spEsc(v)}</option>`).join('');
     if (existing) el.value = existing;
   };
   setOptions('u_district', jDropdowns.districts);
@@ -433,7 +433,7 @@ function filterMarkazDropdown() {
   const optionsList   = (selDistrict || selWing || selTehsil) ? validMarkazes : jDropdowns.markazes;
 
   markazEl.innerHTML = '<option value="">Select Markaz</option>' +
-    optionsList.map(m => `<option value="${m}">${m}</option>`).join('');
+    optionsList.map(m => `<option value="${_spEsc(m)}">${_spEsc(m)}</option>`).join('');
   if (optionsList.includes(currentVal)) markazEl.value = currentVal;
 }
 
@@ -472,7 +472,7 @@ function renderScopeValueUI(existingValue) {
       <div style="display:flex;gap:8px;margin-bottom:8px">
         <select id="scope_picker" style="flex:1;height:38px;border:1px solid var(--b0);border-radius:6px;padding:0 10px;font-size:.85rem">
           <option value="">— Pick ${placeholder} —</option>
-          ${items.map(v => `<option value="${v}">${v}</option>`).join('')}
+          ${items.map(v => `<option value="${_spEsc(v)}">${_spEsc(v)}</option>`).join('')}
         </select>
         <button type="button" onclick="addScopeTag('${placeholder}')"
           style="height:38px;padding:0 14px;background:var(--brand);color:#fff;border:none;border-radius:6px;font-size:.82rem;cursor:pointer">
@@ -492,14 +492,14 @@ function renderScopeValueUI(existingValue) {
       <div style="display:flex;gap:8px;margin-bottom:8px">
         <select id="scope_tehsil_district" onchange="filterScopeTehsilOptions()" style="flex:1;height:38px;border:1px solid var(--b0);border-radius:6px;padding:0 10px;font-size:.85rem">
           <option value="">— Pick District —</option>
-          ${districts.map(v => `<option value="${v}">${v}</option>`).join('')}
+          ${districts.map(v => `<option value="${_spEsc(v)}">${_spEsc(v)}</option>`).join('')}
         </select>
         <select id="scope_pair_primary" style="flex:1;height:38px;border:1px solid var(--b0);border-radius:6px;padding:0 10px;font-size:.85rem">
           <option value="">— Pick District first —</option>
         </select>
         <select id="scope_pair_secondary" style="flex:1;height:38px;border:1px solid var(--b0);border-radius:6px;padding:0 10px;font-size:.85rem">
           <option value="">— Pick Wing —</option>
-          ${wings.map(v => `<option value="${v}">${v}</option>`).join('')}
+          ${wings.map(v => `<option value="${_spEsc(v)}">${_spEsc(v)}</option>`).join('')}
         </select>
         <button type="button" onclick="addScopePairTag()"
           style="height:38px;padding:0 14px;background:var(--brand);color:#fff;border:none;border-radius:6px;font-size:.82rem;cursor:pointer">
@@ -519,11 +519,11 @@ function renderScopeValueUI(existingValue) {
       <div style="display:flex;gap:8px;margin-bottom:8px">
         <select id="scope_pair_primary" style="flex:1;height:38px;border:1px solid var(--b0);border-radius:6px;padding:0 10px;font-size:.85rem">
           <option value="">— Pick ${primaryLabel} —</option>
-          ${primaryItems.map(v => `<option value="${v}">${v}</option>`).join('')}
+          ${primaryItems.map(v => `<option value="${_spEsc(v)}">${_spEsc(v)}</option>`).join('')}
         </select>
         <select id="scope_pair_secondary" style="flex:1;height:38px;border:1px solid var(--b0);border-radius:6px;padding:0 10px;font-size:.85rem">
           <option value="">— Pick ${secondaryLabel} —</option>
-          ${secondaryItems.map(v => `<option value="${v}">${v}</option>`).join('')}
+          ${secondaryItems.map(v => `<option value="${_spEsc(v)}">${_spEsc(v)}</option>`).join('')}
         </select>
         <button type="button" onclick="addScopePairTag()"
           style="height:38px;padding:0 14px;background:var(--brand);color:#fff;border:none;border-radius:6px;font-size:.82rem;cursor:pointer">
@@ -600,7 +600,7 @@ function _addScopeTag(value, type) {
   const d = document.createElement('div');
   d.className = 'markaz-tag'; // reuse same class
   d.setAttribute('data-value', value);
-  d.innerHTML = `<i class="bi bi-geo-alt-fill"></i>${value}<span class="rm" onclick="this.parentElement.remove();updateScopeValue()">×</span>`;
+  d.innerHTML = `<i class="bi bi-geo-alt-fill"></i>${_spEsc(value)}<span class="rm" onclick="this.parentElement.remove();updateScopeValue()">×</span>`;
   tags.appendChild(d);
   updateScopeValue();
 }
@@ -624,7 +624,7 @@ function _addScopePairTag(rawValue, displayLabel) {
   const d = document.createElement('div');
   d.className = 'markaz-tag';
   d.setAttribute('data-value', rawValue);
-  d.innerHTML = `<i class="bi bi-geo-alt-fill"></i>${displayLabel}<span class="rm" onclick="this.parentElement.remove();updateScopeValue()">×</span>`;
+  d.innerHTML = `<i class="bi bi-geo-alt-fill"></i>${_spEsc(displayLabel)}<span class="rm" onclick="this.parentElement.remove();updateScopeValue()">×</span>`;
   tags.appendChild(d);
   updateScopeValue();
 }
@@ -647,7 +647,7 @@ window.filterScopeTehsilOptions = function() {
   )].sort();
 
   tehsilEl.innerHTML = '<option value="">— Pick Tehsil —</option>' +
-    tehsils.map(t => `<option value="${t}">${t}</option>`).join('');
+    tehsils.map(t => `<option value="${_spEsc(t)}">${_spEsc(t)}</option>`).join('');
 };
 
 window.addScopePairTag = function() {
@@ -680,6 +680,12 @@ let _schoolArea  = [];          // schools of the currently chosen District/Wing
 let _schoolSheet = '';          // '', 'Public' or 'Private'
 
 const _spEsc = v => String(v == null ? '' : v).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Escape a value for use INSIDE a single-quoted JS string in an inline
+// handler attribute (onclick="fn('${_jsAttr(v)}')"). _spEsc alone is
+// not enough there: &#39; decodes back to a raw quote before the JS
+// runs and breaks out of the string literal. Mirrors window.jsAttr in
+// core.js (falls back to plain String() if core hasn't loaded).
+const _jsAttr = v => (window.jsAttr ? window.jsAttr(v) : String(v == null ? '' : v));
 const _spOpts = (arr, ph) => `<option value="">${ph}</option>` + arr.map(v => `<option value="${_spEsc(v)}">${_spEsc(v)}</option>`).join('');
 const _spUniq = arr => [...new Set(arr.filter(Boolean))].sort();
 
@@ -794,7 +800,7 @@ function renderSchoolChips() {
   const box = document.getElementById('schoolSelectedChips');
   if (!box) return;
   box.innerHTML = [..._schoolSel.entries()].map(([k, v]) =>
-    `<div class="markaz-tag" data-value="${_spEsc(k)}"><i class="bi bi-building"></i>${_spEsc(v.name)} · ${_spEsc(k)}<span class="rm" onclick="removeSchoolSel('${_spEsc(k).replace(/'/g, '')}')">×</span></div>`).join('');
+    `<div class="markaz-tag" data-value="${_spEsc(k)}"><i class="bi bi-building"></i>${_spEsc(v.name)} · ${_spEsc(k)}<span class="rm" onclick="removeSchoolSel('${_jsAttr(k)}')">×</span></div>`).join('');
   const cnt = document.getElementById('school_count');
   if (cnt) cnt.textContent = _schoolSel.size ? `${_schoolSel.size} school(s) selected` : 'No schools selected';
 }
@@ -882,26 +888,26 @@ function renderUserTable() {
     const scope  = row[UH.SCOPE_TYPE]  || 'Markaz';
     const access = row[UH.ACCESS_TYPE] || 'Editor';
     const role   = row[UH.ROLE] || '';
-    return `<tr data-district="${(row[UH.DISTRICT]||'').replace(/"/g,'')}" data-wing="${(row[UH.WING]||'').replace(/"/g,'')}" data-tehsil="${(row[UH.TEHSIL]||'').replace(/"/g,'')}">
+    return `<tr data-district="${_spEsc(row[UH.DISTRICT]||'')}" data-wing="${_spEsc(row[UH.WING]||'')}" data-tehsil="${_spEsc(row[UH.TEHSIL]||'')}">
       <td>
         <div style="display:flex;gap:4px">
-          <button class="tbl-btn btn-edit" title="Edit" onclick="editUser('${cnic}')">
+          <button class="tbl-btn btn-edit" title="Edit" onclick="editUser('${_jsAttr(cnic)}')">
             <i class="bi bi-pencil"></i>
           </button>
           <button class="tbl-btn" title="Delete"
             style="border-color:var(--bad);color:var(--bad);background:var(--bad-bg)"
-            onclick="confirmDeleteUser('${ri}','${name.replace(/'/g,"\\'")}')">
+            onclick="confirmDeleteUser('${ri}','${_jsAttr(name)}')">
             <i class="bi bi-trash"></i>
           </button>
         </div>
       </td>
       ${cols.map(h => {
         const v = row[h] || '';
-        if (h === UH.SCOPE_TYPE)  return `<td><span class="scope-badge sb-${v}">${v}</span></td>`;
-        if (h === UH.ACCESS_TYPE) return `<td><span class="scope-badge sb-${v.replace(' ', '-')}">${v}</span></td>`;
-        if (h === UH.ROLE)        return `<td><span class="scope-badge sb-${v}">${v}</span></td>`;
+        if (h === UH.SCOPE_TYPE)  return `<td><span class="scope-badge sb-${_spEsc(v)}">${_spEsc(v)}</span></td>`;
+        if (h === UH.ACCESS_TYPE) return `<td><span class="scope-badge sb-${_spEsc(v.replace(' ', '-'))}">${_spEsc(v)}</span></td>`;
+        if (h === UH.ROLE)        return `<td><span class="scope-badge sb-${_spEsc(v)}">${_spEsc(v)}</span></td>`;
         if (h === UH.WHATSAPP_ENABLED) return `<td><span class="scope-badge" style="${row[h] ? 'background:#dcf8e6;color:#0a7a3d' : 'background:#eee;color:#777'}">${row[h] ? 'Enabled' : 'Off'}</span></td>`;
-        return `<td>${v}</td>`;
+        return `<td>${_spEsc(v)}</td>`;
       }).join('')}
     </tr>`;
   }).join('');
@@ -919,8 +925,8 @@ function _populateUserFilterDropdowns() {
   const districts = [...new Set(userData.map(r => r[UH.DISTRICT]).filter(Boolean))].sort();
   const tehsils   = [...new Set(userData.map(r => r[UH.TEHSIL]).filter(Boolean))].sort();
   const keepDist = distSel.value, keepTeh = tehSel.value;
-  distSel.innerHTML = '<option value="">All Districts</option>' + districts.map(d => `<option value="${d}">${d}</option>`).join('');
-  tehSel.innerHTML  = '<option value="">All Tehsils</option>'   + tehsils.map(t => `<option value="${t}">${t}</option>`).join('');
+  distSel.innerHTML = '<option value="">All Districts</option>' + districts.map(d => `<option value="${_spEsc(d)}">${_spEsc(d)}</option>`).join('');
+  tehSel.innerHTML  = '<option value="">All Tehsils</option>'   + tehsils.map(t => `<option value="${_spEsc(t)}">${_spEsc(t)}</option>`).join('');
   if (districts.includes(keepDist)) distSel.value = keepDist;
   if (tehsils.includes(keepTeh))    tehSel.value  = keepTeh;
 }
@@ -1338,7 +1344,7 @@ function onLinksTypeChange() {
   document.getElementById('la_name').value = name;
   document.getElementById('la_url').value  = url;
   if (cat && !LA_CATEGORY_OPTIONS[type].some(o => o.value === cat)) {
-    catSel.insertAdjacentHTML('beforeend', `<option value="${cat}">${cat}</option>`);
+    catSel.insertAdjacentHTML('beforeend', `<option value="${_spEsc(cat)}">${_spEsc(cat)}</option>`);
   }
   catSel.value = cat;
 }
@@ -1628,7 +1634,7 @@ function renderKpiCardsTable(headers, data) {
     const aTypeLabel = aType === 'url' ? '<span style="background:#dbeafe;color:#1e40af;padding:1px 8px;border-radius:10px;font-size:.68rem;font-weight:700">URL</span>'
                                        : '<span style="background:#d1fae5;color:#065f46;padding:1px 8px;border-radius:10px;font-size:.68rem;font-weight:700">Module</span>';
 
-    return `<tr data-district="${(row['Scope District']||'').replace(/"/g,'')}" data-wing="${(row['Scope Wing']||'').replace(/"/g,'')}" data-tehsil="${(row['Scope Tehsil']||'').replace(/"/g,'')}">
+    return `<tr data-district="${_spEsc(row['Scope District']||'')}" data-wing="${_spEsc(row['Scope Wing']||'')}" data-tehsil="${_spEsc(row['Scope Tehsil']||'')}">
       <td>
         <div style="display:flex;gap:4px">
           <button class="tbl-btn btn-edit" style="border-color:#0f766e;color:#0f766e;background:#f0fdfa"
@@ -1668,8 +1674,8 @@ function _populateKpiFilterDropdowns(data) {
   const districts = [...new Set(data.map(r => r['Scope District']).filter(Boolean))].sort();
   const tehsils   = [...new Set(data.map(r => r['Scope Tehsil']).filter(Boolean))].sort();
   const keepDist = distSel.value, keepTeh = tehSel.value;
-  distSel.innerHTML = '<option value="">All Districts</option>' + districts.map(d => `<option value="${d}">${d}</option>`).join('');
-  tehSel.innerHTML  = '<option value="">All Tehsils</option>'   + tehsils.map(t => `<option value="${t}">${t}</option>`).join('');
+  distSel.innerHTML = '<option value="">All Districts</option>' + districts.map(d => `<option value="${_spEsc(d)}">${_spEsc(d)}</option>`).join('');
+  tehSel.innerHTML  = '<option value="">All Tehsils</option>'   + tehsils.map(t => `<option value="${_spEsc(t)}">${_spEsc(t)}</option>`).join('');
   if (districts.includes(keepDist)) distSel.value = keepDist;
   if (tehsils.includes(keepTeh))    tehSel.value  = keepTeh;
 }
@@ -1725,7 +1731,7 @@ function _scopeFillSelect(id, items, placeholder, keepValue) {
   const el = document.getElementById(id);
   if (!el) return;
   const prev = keepValue !== undefined ? keepValue : el.value;
-  el.innerHTML = `<option value="">${placeholder}</option>` + items.map(v => `<option value="${v}">${v}</option>`).join('');
+  el.innerHTML = `<option value="">${placeholder}</option>` + items.map(v => `<option value="${_spEsc(v)}">${_spEsc(v)}</option>`).join('');
   if (prev && items.includes(prev)) el.value = prev;
 }
 

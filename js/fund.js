@@ -329,7 +329,7 @@ function fundSearchSchool(prefix) {
     metaEl.textContent = `${data.length} school${data.length === 1 ? '' : 's'} — select one to open its ${prefix === 'nsb' ? 'NSB' : 'FTF'} record`;
     resultsEl.innerHTML = data.map(s => `
       <div class="fund-school-card${fundState.emisCode === s.emis ? ' selected' : ''}" data-emis="${escHtml(s.emis)}"
-        onclick="fundSelectSchool('${prefix}', '${s.emis}', '${escHtml(s.school_name || '').replace(/'/g, "\\'")}', this)">
+        onclick="fundSelectSchool('${prefix}', '${s.emis}', '${jsAttr(s.school_name || '')}', this)">
         <span class="fsc-name">${escHtml(s.school_name || '')}</span>
         <span class="fsc-meta">EMIS ${escHtml(s.emis)} · ${escHtml(s.tehsil || '')}, ${escHtml(s.district || '')}</span>
       </div>`).join('');

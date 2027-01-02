@@ -94,7 +94,7 @@ function renderDispatchReportsList(reports, isAdmin) {
             </td>
             <td style="padding:8px">
               ${(isAdmin || r.sender_id === currentUser.id)
-                ? `<button class="tbl-btn" style="border-color:var(--bad);color:var(--bad);background:var(--bad-bg)" onclick="deleteDispatchReport('${r.id}','${escHtml(r.dispatch_number)}')" title="Delete"><i class="bi bi-trash"></i></button>`
+                ? `<button class="tbl-btn" style="border-color:var(--bad);color:var(--bad);background:var(--bad-bg)" onclick="deleteDispatchReport('${r.id}','${jsAttr(r.dispatch_number)}')" title="Delete"><i class="bi bi-trash"></i></button>`
                 : ''}
             </td>
           </tr>
