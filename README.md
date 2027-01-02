@@ -198,6 +198,43 @@ rules (every web download/upload/button/filter must exist on Android in the same
 kept in **[android-app/ANDROID_PROGRESS.md](android-app/ANDROID_PROGRESS.md)** — update it with every Android change.
 Any change to a module on the web or in Supabase must be mirrored in the app and noted there.
 
+## Repo checks & CI
+
+Run everything locally with `npm test` (Node 18+, no install needed):
+
+| Check | What it does |
+|---|---|
+| `npm run validate:actions` | `app-update/actions.json` ↔ Android `NativeActions.kt` agreement |
+| `npm run check:syntax` | `node --check` on every web JS file (no bundler, so this is the syntax gate) |
+| `npm run check:actions` | every `google.script.run.<action>()` invoked in the web app has a `case` in `apiCall()` — the shim resolves unknown actions to `{success:false}` at runtime, so this contract failure is otherwise silent |
+| `npm run test:escaping` | regression tests for `escHtml()` / `jsAttr()` in `js/core.js` |
+
+CI (`.github/workflows/ci.yml`) runs the same suite on every push/PR, plus a
+Python compile check on `scripts/`. The API action contract, response shapes
+and export actions are documented in
+**[docs/API_ACTIONS.md](docs/API_ACTIONS.md)**; contribution rules are in
+**[CONTRIBUTING.md](CONTRIBUTING.md)**.
+
+## Security notes
+
+- **Escaping** — interpolate display text with `escHtml()`; interpolate values
+  inside inline handler arguments (`onclick="fn('…')"`) with `jsAttr()`.
+  Plain `escHtml` inside a JS-string-in-attribute context is *not* safe:
+  the browser entity-decodes the attribute before parsing the JS.
+- **Sessions** — the browser session lives in `localStorage` under
+  `CONFIG.SESSION_KEY`; restore is verified against the DB before use.
+  Android stores the equivalent in Android Keystore-backed `SecureStore`.
+- **Backups** — Android `allowBackup` is disabled so the session and cached
+  data are excluded from cloud/device backups.
+- **OAuth popups** — `oauth-callback.html` posts its result only to
+  `window.location.origin`, and the page message handlers in
+  `js/fund-google-drive.js` / `js/dispatch-google.js` accept messages only
+  from that origin.
+- **Logs** — console logs must never include user PII (names, CNICs, raw row
+  payloads).
+- **Android release signing** — Gradle refuses release builds without the
+  keystore env vars (no silent debug-signed release APKs).
+
 ## 4. Setup
 
 1. **Backend** — Supabase project with the `app_users` / schools / staff

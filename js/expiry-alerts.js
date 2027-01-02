@@ -600,7 +600,8 @@
       return;
     }
 
-    console.log('[expiry-alerts] Starting scan. user:', activeUser.name, '| cnic:', activeUser.cnic);
+    // No user identifiers in logs — name/CNIC are PII.
+    console.log('[expiry-alerts] Starting expiry scan.');
     injectCSS();
     showLoadingPanel();
 
@@ -608,8 +609,8 @@
       .withSuccessHandler(function (res) {
         const panel = document.getElementById(PANEL_ID);
 
-        // Log the FULL raw response so we can see exactly what the API returns
-        console.log('[expiry-alerts] Raw API response:', JSON.stringify(res).slice(0, 300));
+        // The raw response can contain staff PII (names, CNICs) — never log it.
+        console.debug('[expiry-alerts] API response received.');
 
         if (!res) {
           console.warn('[expiry-alerts] Response is null/undefined.');

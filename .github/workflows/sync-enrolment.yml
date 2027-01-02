@@ -111,4 +111,9 @@ jobs:
           git config user.email "github-actions[bot]@users.noreply.github.com"
           git add "$STATE_FILE"
           git diff --cached --quiet || git commit -m "sync: record SIS commit ${{ needs.check.outputs.latest_sha }} [automated]"
+          # The checkout can be behind main by the time a 15-minute poll
+          # fires (any manual push lands in between). Rebase our one state
+          # commit on top before pushing, or the push is rejected and the
+          # whole sync has to run again.
+          git pull --rebase --autostash origin "$GITHUB_REF_NAME"
           git push

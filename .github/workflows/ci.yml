@@ -1,0 +1,53 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  web-checks:
+    name: Web checks (syntax + action contract + escaping + manifest)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      # No install step needed: the checks are dependency-free Node scripts.
+      - name: Validate actions manifest
+        run: node tools/validate-actions.mjs
+
+      - name: Syntax-check all web JS
+        run: node tools/check-syntax.mjs
+
+      - name: Check google.script.run action contract
+        run: node tools/check-action-contract.mjs
+
+      - name: Test HTML-escaping helpers
+        run: node tools/test-escaping.mjs
+
+  python-checks:
+    name: Python checks (sync script)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Compile-check Python scripts
+        run: python -m compileall -q scripts/

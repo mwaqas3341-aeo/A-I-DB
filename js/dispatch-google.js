@@ -40,6 +40,7 @@ function connectGoogleAccount() {
   }
 
   window.addEventListener('message', function handler(ev) {
+    if (ev.origin !== window.location.origin) return; // only our own callback page
     if (!ev.data || ev.data.type !== 'google-connected') return;
     window.removeEventListener('message', handler);
     if (ev.data.success) {

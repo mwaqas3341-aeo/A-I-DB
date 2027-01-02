@@ -407,8 +407,27 @@ function escHtml(str) {
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;');
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
+
+// Escape a value for safe embedding inside a single-quoted JS string
+// within a double-quoted HTML event-handler attribute, e.g.
+//   onclick="editUser('${jsAttr(cnic)}')"
+// Backslash and single quote are JS-escaped so the string survives the
+// browser's entity decoding of the attribute; the double quote (the
+// attribute delimiter) is emitted as &quot; and angle brackets are
+// escaped so the markup can never be broken out of. Use escHtml() for
+// plain display text; use jsAttr() ONLY for values that end up inside
+// inline handler arguments.
+window.jsAttr = function (v) {
+  return String(v === null || v === undefined ? '' : v)
+    .replace(/\\/g, '\\\\')
+    .replace(/'/g, "\\'")
+    .replace(/"/g, '&quot;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+};
 
 // =====================================================================
 //  CONTEXT MENU

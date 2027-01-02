@@ -105,14 +105,17 @@
       showResult(true, 'Google account connected!', 'You can close this window and return to the app.');
       const target = window.opener || (inFrame ? window.parent : null);
       if (target) {
-        try { target.postMessage({ type: 'google-connected', success: true }, '*'); } catch (e) {}
+        // Restrict delivery to this app's own origin — the callback page is
+        // always served from the same origin that opened it, so this never
+        // leaks the connection result to a hostile window.
+        try { target.postMessage({ type: 'google-connected', success: true }, window.location.origin); } catch (e) {}
       }
       if (!inFrame) setTimeout(() => window.close(), 1800);
     } else {
       showResult(false, 'Connection failed', result.message || 'Please close this window and try again.');
       const target2 = window.opener || (inFrame ? window.parent : null);
       if (target2) {
-        try { target2.postMessage({ type: 'google-connected', success: false, message: result.message }, '*'); } catch (e) {}
+        try { target2.postMessage({ type: 'google-connected', success: false, message: result.message }, window.location.origin); } catch (e) {}
       }
     }
   } catch (e) {
