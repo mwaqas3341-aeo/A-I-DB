@@ -24,6 +24,12 @@ Thumbs.db
 .vscode/
 *.swp
 
+# --- Uploaded school data (never commit: contains school names, CNICs, contacts) ---
+.attachments/
+*.xlsx
+*.xls
+*.csv
+
 # --- Build output ---
 dist/
 coverage/
