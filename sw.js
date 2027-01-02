@@ -2,7 +2,7 @@
    Always tries the network first (so users get the newest GitHub version),
    and falls back to the last saved copy when offline or the connection is too slow.
    Supabase / Google / API calls are never touched. */
-const CACHE = 'aidb-shell-v2';
+const CACHE = 'aidb-shell-v3';
 const TIMEOUT_MS = 5000;
 const CDN_HOSTS = ['cdn.jsdelivr.net', 'cdnjs.cloudflare.com', 'fonts.googleapis.com',
                    'fonts.gstatic.com', 'unpkg.com', 'code.jquery.com'];
