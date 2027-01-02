@@ -54,6 +54,13 @@ const _psNorm = s => (typeof DN_clean === 'function')
 const _psKey = s => _psNorm(s).toLowerCase().replace(/[^a-z0-9\u0600-\u06FF]+/g, '');
 const _psSame = (a, b) => { const x = _psKey(a), y = _psKey(b); return !!x && !!y && x === y; };
 
+// Values interpolated into inline handler arguments must go through jsAttr() —
+// escHtml() alone is not safe there, because entity decoding happens before the
+// JS string literal is parsed (CONTRIBUTING.md, "Code style"). The ids here are
+// uuid columns, so this is convention rather than exposure, but it must not
+// become a hole if one of them ever turns into a text id.
+const _psAttr = v => (window.jsAttr ? window.jsAttr(v) : String(v == null ? '' : v));
+
 function _psParseDate(v) {
   const s = _psNorm(v); if (!s) return null;
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
@@ -114,7 +121,7 @@ function _psOfferResume(run) {
     <b>${escHtml(run.district)} → ${escHtml(run.tehsil)}</b>
     (${run.rows_finalized || 0} finalized, ${Math.max(0, left)} still pending,
      ${escHtml(run.status)}${run.finished_at ? '' : ''}).
-    <button class="btn-save" style="margin-left:6px" onclick="peprisSyncResume('${run.id}')">Continue that run</button>`;
+    <button class="btn-save" style="margin-left:6px" onclick="peprisSyncResume('${_psAttr(run.id)}')">Continue that run</button>`;
 }
 
 async function peprisSyncResume(runId) {
@@ -423,9 +430,9 @@ function _psRender() {
     const finalLabel = isNew ? 'Add as new school' : 'Finalize';
     const actions = decided(m)
       ? `<span style="color:var(--t2);font-size:.72rem">${m.status}${m.decided_at ? ' · ' + new Date(m.decided_at).toLocaleString() : ''}</span>
-         <button class="btn-export-tbl" style="font-size:.7rem" onclick="peprisUndo('${r.id}')">Re-open</button>`
-      : `<button class="btn-save" style="font-size:.72rem" onclick="peprisFinalize('${r.id}', this)">${finalLabel}</button>
-         <button class="btn-export-tbl" style="font-size:.72rem" onclick="peprisSkip('${r.id}')">Skip</button>`;
+         <button class="btn-export-tbl" style="font-size:.7rem" onclick="peprisUndo('${_psAttr(r.id)}')">Re-open</button>`
+      : `<button class="btn-save" style="font-size:.72rem" onclick="peprisFinalize('${_psAttr(r.id)}', this)">${finalLabel}</button>
+         <button class="btn-export-tbl" style="font-size:.72rem" onclick="peprisSkip('${_psAttr(r.id)}')">Skip</button>`;
     return `<div class="ps-card" style="border:1px solid var(--b0);border-radius:8px;padding:9px;margin-bottom:6px">
       <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap">
         <div style="min-width:0;flex:1">
