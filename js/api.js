@@ -4664,6 +4664,111 @@ function _hierarchyScopeDbFields(p) {
       return { success: true, rows };
     }
 
+    // ── EXPORTS ────────────────────────────────────────────────────────
+    // HR sheet Excel exports (js/hr_view.js downloadActiveStaff /
+    // downloadHeadTeachers): args are [rows, exportCols, userPayload].
+    // These used to be Apps-Script backend calls; now they just reuse
+    // the client-side generateExport XLSX writer. The caller only
+    // consumes res.base64.
+    case 'exportActiveStaffToExcel': {
+      const parts = Array.isArray(payload) ? payload : [];
+      return apiCall('generateExport', [parts[1] || [], parts[0] || [], 'xlsx', 'Active_Staff']);
+    }
+    case 'exportHeadTeachersToExcel': {
+      const parts = Array.isArray(payload) ? payload : [];
+      return apiCall('generateExport', [parts[1] || [], parts[0] || [], 'xlsx', 'Head_Teachers']);
+    }
+
+    // Restores the sheet export that used to live in the Apps Script
+    // backend. Everything is now built client-side: CSV by hand, XLSX
+    // via SheetJS and PDF via jsPDF — all three are already loaded by
+    // index.html. Result shape matches doExport() in js/core.js:
+    //   { base64, mimeType, filename }  or  { error }
+    case 'generateExport': {
+      const parts = Array.isArray(payload) ? payload : [];
+      const headers = parts[0] || [];
+      const rows    = parts[1] || [];
+      const type    = parts[2] || 'csv';
+      const baseName = parts[3] || 'export';
+      try {
+        // Normalize every cell to a plain string first so all three
+        // writers below can share the same grid.
+        const grid = [headers.map(h => String(h))].concat(
+          rows.map(r => headers.map(h => {
+            const v = r[h];
+            if (v === null || v === undefined) return '';
+            if (v instanceof Date) return v.toLocaleDateString();
+            return String(v);
+          }))
+        );
+        const stamp  = new Date().toISOString().slice(0, 10);
+        const ext    = type === 'pdf' ? 'pdf' : (type === 'xlsx' ? 'xlsx' : 'csv');
+        const fname  = `${String(baseName).replace(/[^\w-]+/g, '_')}_${stamp}.${ext}`;
+
+        if (type === 'xlsx') {
+          if (typeof XLSX === 'undefined') return { success: false, error: 'Excel library not loaded yet — please retry in a moment.' };
+          const ws = XLSX.utils.aoa_to_sheet(grid);
+          const wb = XLSX.utils.book_new();
+          XLSX.utils.book_append_sheet(wb, ws, 'Data');
+          return {
+            success: true,
+            base64: XLSX.write(wb, { bookType: 'xlsx', type: 'base64' }),
+            mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            filename: fname,
+          };
+        }
+
+        if (type === 'pdf') {
+          const JsPdfCtor = window.jspdf && window.jspdf.jsPDF;
+          if (!JsPdfCtor) return { success: false, error: 'PDF library not loaded yet — please retry in a moment.' };
+          const doc = new JsPdfCtor({ orientation: 'landscape', unit: 'pt', format: 'a4' });
+          const pageW  = doc.internal.pageSize.getWidth();
+          const pageH  = doc.internal.pageSize.getHeight();
+          const margin = 24;
+          const rowH   = 14;
+          const nCols  = Math.max(1, headers.length);
+          const colW   = (pageW - margin * 2) / nCols;
+          let y = margin;
+          const drawHeader = () => {
+            doc.setFontSize(9);
+            doc.setFont(undefined, 'bold');
+            headers.forEach((c, i) => doc.text(String(c).slice(0, 42), margin + i * colW + 2, y));
+            y += rowH;
+            doc.setLineWidth(0.5);
+            doc.line(margin, y - 9, pageW - margin, y - 9);
+            doc.setFont(undefined, 'normal');
+          };
+          drawHeader();
+          grid.slice(1).forEach(line => {
+            if (y + rowH > pageH - margin) { doc.addPage(); y = margin; drawHeader(); }
+            doc.setFontSize(8);
+            line.forEach((cell, i) => {
+              // Rough single-line truncation: ~4.6pt average glyph width
+              // keeps cells inside their column without a table plugin.
+              const maxChars = Math.max(4, Math.floor(colW / 4.6));
+              doc.text(String(cell).slice(0, maxChars), margin + i * colW + 2, y);
+            });
+            y += rowH;
+          });
+          const dataUri = doc.output('datauristring');
+          return { success: true, base64: String(dataUri).split(',')[1] || '', mimeType: 'application/pdf', filename: fname };
+        }
+
+        // CSV (default) — RFC 4180 quoting plus a UTF-8 BOM so Excel
+        // opens the file with the correct encoding.
+        const csvEsc = s => (/[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s);
+        const csv = '\uFEFF' + grid.map(line => line.map(csvEsc).join(',')).join('\r\n');
+        return {
+          success: true,
+          base64: btoa(unescape(encodeURIComponent(csv))),
+          mimeType: 'text/csv',
+          filename: fname,
+        };
+      } catch (e) {
+        return { success: false, error: (e && e.message) || 'Export failed.' };
+      }
+    }
+
     // ── FALLTHROUGH ───────────────────────────────────────────────────
     default:
       console.warn(`[api.js] Unknown action: "${action}"`);
