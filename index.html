@@ -37,10 +37,6 @@
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css" rel="stylesheet">
   <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.10.5/font/bootstrap-icons.css">
   <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=JetBrains+Mono:wght@600&family=Noto+Nastaliq+Urdu:wght@400;700&display=swap" rel="stylesheet">
-  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
-  <script defer src="https://cdn.jsdelivr.net/npm/pdf-lib@1.17.1/dist/pdf-lib.min.js"></script>
   <base target="_blank">
   <link rel="stylesheet" href="css/styles.css">
   <link rel="stylesheet" href="css/portal-polish.css">
@@ -3595,8 +3591,8 @@
           <div class="sfm-field" data-field="CNIC">
             <label class="sfm-label">CNIC</label>
             <div class="sfm-input-wrap">
-              <input type="text" id="sf_cnic" class="sfm-input" placeholder="13-digit CNIC"
-                     maxlength="13" inputmode="numeric" pattern="\d{13}">
+              <input type="text" id="sf_cnic" class="sfm-input" placeholder="00000-0000000-0"
+                     maxlength="15" inputmode="numeric">
               <span class="sfm-val-view" id="sfv_cnic"></span>
             </div>
             <div class="sfm-cnic-info hidden" id="sfm_cnicInfo"></div>
@@ -3846,8 +3842,8 @@
           <div class="sfm-field" data-field="CELL NO">
             <label class="sfm-label">Cell No</label>
             <div class="sfm-input-wrap">
-              <input type="text" id="sf_cellNo" class="sfm-input" placeholder="11-digit number"
-                     maxlength="11" inputmode="numeric" pattern="\d{11}">
+              <input type="text" id="sf_cellNo" class="sfm-input" placeholder="0300-0000000"
+                     maxlength="12" inputmode="numeric">
               <span class="sfm-val-view" id="sfv_cellNo"></span>
             </div>
             <div class="sfm-err" id="sfe_cellNo"></div>
@@ -3906,6 +3902,8 @@
   <!-- ── Config & API shim (load first) ── -->
   <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script defer src="config.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script defer src="js/script-loader.js"></script>
   <script defer src="js/api.js"></script>
   <script defer src="js/cert-upload.js"></script>
   <script defer src="js/jurisdiction-lock.js"></script>

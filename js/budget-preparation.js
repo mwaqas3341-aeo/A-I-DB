@@ -583,6 +583,8 @@ function bpBuildLetterHtml(opts) {
 // Rasterizes the given letter HTML (off-screen, real A4 width) into a
 // multi-page-safe PDF — needed because rosters can run to 18+ rows.
 async function bpRenderHtmlToPdfBase64(html) {
+  // Load html2canvas + jsPDF on first use (they are no longer eager).
+  await ensurePdfRenderLibs();
   const target = document.getElementById('bpPdfRenderTarget');
   
   // Use visibility hidden to completely hide from user screen, 
